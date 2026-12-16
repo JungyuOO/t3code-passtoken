@@ -2,6 +2,7 @@ import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/sna
 import {
   ProviderDriverKind,
   settingsSecretLiteral,
+  TextGenerationError,
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { OpenCodeSettings } from "../settings.ts";
@@ -35,7 +36,10 @@ import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as OpenCodeAdapter from "./adapter.ts";
 import * as OpenCode2Adapter from "./v2/adapter.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+import type {
+  HandoffSummaryInput,
+  ProviderTextGeneration,
+} from "@t3tools/provider-core/server/textGeneration";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
 import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
@@ -211,6 +215,32 @@ function selectOpenCodeRuntimeTextGeneration(
   v2: ProviderTextGeneration,
 ): ProviderTextGeneration {
   return {
+    ...(v1.generateHandoffSummary === undefined && v2.generateHandoffSummary === undefined
+      ? {}
+      : {
+          generateHandoffSummary: Effect.fn("OpenCodeDriver.generateHandoffSummary")(function* (
+            input: HandoffSummaryInput,
+          ) {
+            const runtime = yield* resolve.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new TextGenerationError({
+                    operation: "generateHandoffSummary",
+                    detail: "Could not select an OpenCode runtime for handoff summarization.",
+                    cause,
+                  }),
+              ),
+            );
+            const generate = (runtime.generation === "v2" ? v2 : v1).generateHandoffSummary;
+            return yield* (
+              generate?.(input) ??
+              new TextGenerationError({
+                operation: "generateHandoffSummary",
+                detail: "This OpenCode runtime does not support handoff summarization.",
+              })
+            );
+          }),
+        }),
     generateCommitMessage: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateCommitMessage(input),

@@ -372,7 +372,15 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           }),
       ),
     );
+  const generateHandoffSummary = nativeGeneration.generateHandoffSummary;
   const textGeneration: ProviderInstance["textGeneration"] = {
+    ...(generateHandoffSummary === undefined
+      ? {}
+      : {
+          generateHandoffSummary: (
+            value: Parameters<NonNullable<typeof generateHandoffSummary>>[0],
+          ) => protect("generateHandoffSummary", generateHandoffSummary(value)),
+        }),
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
     generatePrContent: (value) =>

@@ -29,6 +29,7 @@ const runtimeMock = {
     authHeaders: [] as Array<string | null>,
     closeCalls: [] as string[],
     sessionCreateCalls: 0,
+    sessionInputs: [] as unknown[],
     sessionCalls: [] as string[],
     onSessionCreate: undefined as ((signal?: AbortSignal) => Promise<never>) | undefined,
     onPrompt: undefined as
@@ -51,6 +52,7 @@ const runtimeMock = {
     this.state.authHeaders.length = 0;
     this.state.closeCalls.length = 0;
     this.state.sessionCreateCalls = 0;
+    this.state.sessionInputs.length = 0;
     this.state.sessionCalls.length = 0;
     this.state.onSessionCreate = undefined;
     this.state.onPrompt = undefined;
@@ -116,8 +118,9 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
         }),
       },
       session: {
-        create: async (_input: unknown, options?: { readonly signal?: AbortSignal }) => {
+        create: async (input: unknown, options?: { readonly signal?: AbortSignal }) => {
           runtimeMock.state.sessionCreateCalls += 1;
+          runtimeMock.state.sessionInputs.push(input);
           if (runtimeMock.state.onSessionCreate) {
             return runtimeMock.state.onSessionCreate(options?.signal);
           }
@@ -260,6 +263,33 @@ const advanceIdleClock = Effect.gen(function* () {
 });
 
 it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
+  it.effect("summarizes a handoff with all workspace tools denied", () =>
+    withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
+      Effect.gen(function* () {
+        runtimeMock.state.promptResult = {
+          data: { parts: [{ type: "text", text: '{"summary":"The build passed."}' }] },
+        };
+
+        const result = yield* textGeneration.generateHandoffSummary!({
+          cwd: DEFAULT_COMMIT_MESSAGE_INPUT.cwd,
+          modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          history: "The build exit code was zero.",
+        });
+
+        expect(result.summary).toBe("The build passed.");
+        expect(runtimeMock.state.sessionInputs).toEqual([
+          {
+            title: "T3 Code generateHandoffSummary",
+            permission: [{ permission: "*", pattern: "*", action: "deny" }],
+          },
+        ]);
+        expect(runtimeMock.state.promptParts[0]).toEqual([
+          { type: "text", text: expect.stringContaining("The build exit code was zero.") },
+        ]);
+      }),
+    ),
+  );
+
   it.effect("omits stale reasoning variants when generating commit messages", () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
