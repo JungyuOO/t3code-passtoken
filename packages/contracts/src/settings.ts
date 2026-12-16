@@ -1474,6 +1474,30 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+export const MAX_PASS_TOKEN_MODELS = 20;
+
+export const PassTokenSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  models: Schema.Array(ModelSelection)
+    .check(Schema.isMaxLength(MAX_PASS_TOKEN_MODELS))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  thresholdPercent: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(5)),
+  ),
+  strategy: Schema.Literals(["priority", "remaining", "reset"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("priority" as const)),
+  ),
+  contextBudget: Schema.NullOr(Schema.Literals([2_000, 4_000, 8_000])).pipe(
+    Schema.withDecodingDefault(Effect.succeed(4_000 as const)),
+  ),
+  autoContinue: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  showNotice: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  waitForReset: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  summarize: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+});
+export type PassTokenSettings = typeof PassTokenSettings.Type;
+export const DEFAULT_PASS_TOKEN_SETTINGS = Schema.decodeSync(PassTokenSettings)({});
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1549,6 +1573,9 @@ export const ServerSettings = Schema.Struct({
   ),
   fallbackModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  passToken: PassTokenSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PASS_TOKEN_SETTINGS)),
   ),
   defaultRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE)),
@@ -2303,6 +2330,7 @@ export const ServerSettingsPatch = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  passToken: Schema.optionalKey(PassTokenSettings),
   /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
   projectSettingsOverrides: Schema.optionalKey(
     Schema.Record(
@@ -2508,7 +2536,9 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    ...(carriesProjectScripts(patch) || patch.passToken !== undefined
+      ? [AuthOrchestrationOperateScope]
+      : []),
   ];
 }
 

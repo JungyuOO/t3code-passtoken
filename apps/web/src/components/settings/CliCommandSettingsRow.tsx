@@ -61,12 +61,13 @@ export function CliCommandSettingsRow() {
 
   if (!state?.supported) return null;
   const installed = state.installedPath !== null;
+  const command = state.launcherPath?.endsWith("passtoken.cmd") ? "passtoken" : "t3";
   const description = state.shadowedBy
     ? resolve(
         msg`Another t3 at ${{ path: state.shadowedBy }} runs first in a new terminal. Remove it to use T3 Code's.`,
       )
     : !installed
-      ? resolve(msg("Run T3 Code's CLI as `t3` from any terminal."))
+      ? resolve(msg`Run the app's CLI as ${{ command }} from any terminal.`)
       : state.onPath
         ? resolve(
             msg`Installed at ${{ path: state.installedPath }}. Open a new terminal to use it.`,
@@ -80,7 +81,7 @@ export function CliCommandSettingsRow() {
                 msg`Installed at ${{ path: state.installedPath }}, which is not on your PATH yet.`,
               )
             : resolve(
-                msg`Installed at ${{ path: state.installedPath }}, which is not on your PATH yet. Add its folder to your PATH to run \`t3\`.`,
+                msg`Installed at ${{ path: state.installedPath }}, which is not on your PATH yet. Add its folder to your PATH to run ${{ command }}.`,
               );
 
   return (

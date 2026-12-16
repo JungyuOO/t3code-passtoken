@@ -5961,6 +5961,16 @@
   "39adbae8d6cc5a6e": ["om ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
   "cae675e4fe1f0bae": ["återställs om ", ["duration"]],
+  "95e4b3be76d51337": "PassToken",
+  "3073715e453792fe": "Aktivera automatiskt byte",
+  "dd986c7bae8c6a9e": "Bara kontona i listan får konversationens sammanhang. Lägg till minst två konton för automatiskt byte.",
+  "efac85afd06839a2": "Välj en miljö för att redigera dess PassToken-lista.",
+  "4c7273eccb1f5909": "Anslutningen har inte behörighet att köra agenter i den här miljön.",
+  "6f67c980b049c361": "Ordning för konton och modeller",
+  "d9a80047d38c8ddb": "Lägg till konto och modell",
+  "3687d39cc6876ee6": "Byt modell",
+  "3138603aaa1c51ea": "Välj ett konto",
+  "814b0afd11de726d": "Okänd återstående kvot",
   "57b9b005b24f55c5": "Oformaterad text",
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Fråga vad som helst. @ filer, $ färdigheter, / kommandon",
@@ -7381,6 +7391,21 @@
   "5f1f54e42cd5b57a": "Föregående worktree",
   "68b22e747355ffc4": ["Klonar ", ["name"]],
   "744985ab3a0d1e4e": "Avbryt",
+  "1a4072e274ff6fee": "Gräns för återstående kvot",
+  "d9ef7e8edf54cc46": "Byt vid eller under den här procentsatsen om leverantören rapporterar återstående kvot.",
+  "a377537c708e3736": "Nästa konto",
+  "944777aafdfc62c1": "Kontextbudget för överlämning",
+  "2f7a643d34a17f18": "Fortsätt när en användningsgräns nås",
+  "3d18b4bedbe302b7": "Visa automatiska byten i chatten",
+  "7718d4741e87a6ba": "Återuppta vid återställning om inget konto är tillgängligt",
+  "d14107a926b7cc09": "Be källmodellen om en sammanfattning",
+  "ee6050e3e0b6c909": "Sammanfattningen använder ytterligare kvot på källkontot.",
+  "a41980a4981ab67f": "Miljöns standardvärde",
+  "1dff1d9231e1f85f": "Angiven ordning",
+  "8d25da3a2b4bf332": "Störst återstående kvot",
+  "dc397d668cd2af42": "Tidigaste återställning",
+  "1e3f573cd7dfe0e0": [["remaining"], " % kvar"],
+  "c777dcec7fc957e8": [["tokens"], " token"],
   "60bbf444f2350154": "Det gick inte att avbryta kloningen",
   "ca12aec1c4a4dc0d": ["Klonade ", ["name"]],
   "a268d27673dea311": "Öppna projekt",
@@ -13193,17 +13218,14 @@
   ],
   "e91952ce5869d80c": "nu",
   "216ab7514aea1d61": "Starta utan agent",
-  "3ea437f214bc0c1d": "Tillbaka",
-  "b089e0792d542bed": [
-    "T3 Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
+  "bf1685ad21c86b20": "PassToken är en inofficiell fork av T3 Code. Projektet är oberoende av T3 Tools, Inc.",
+  "d4a4d23bad0d0402": [
+    "Appen kan rapportera pseudonymiserade användningsdata. Se hur du väljer bort det i",
     " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "integritetspolicyn"
-    },
-    " för att välja bort det."
+    { "t": "a", "i": 1, "c": "integritetspolicyn" },
+    "."
   ],
+  "3ea437f214bc0c1d": "Tillbaka",
   "b33f35083757b42c": [
     "Se",
     " ",
@@ -13227,12 +13249,9 @@
   "41c978af6006ea19": "Fler agenter i ACP Registry",
   "2e2db5059c528f47": "Bläddra",
   "53d6f3510e1d2505": "Ta med dina projekt",
-  "01c6bbc1f4d6794d": [
-    "T3 Code kan läsa din sessionshistorik från ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+  "bf35eaec9cf5d66d": [
+    "PassToken kan läsa din sessionshistorik från ",
+    { "i": 1, "v": "v" },
     " för att hitta mapparna du arbetat i och deras git-remotes."
   ],
   "f38cfff76578bff1": "Hitta mina projekt",
@@ -13253,7 +13272,7 @@
     },
     "-historik"
   ],
-  "0070a15f6b693068": "Använd T3 Code på telefonen",
+  "fb9182f48f675d76": "Använd den ursprungliga T3 Code-mobilappen",
   "37c66042ce1906da": "Skanna med telefonen för att skaffa appen.",
   "1b4364ef89b07f35": "Kunde inte kontrollera T3 Connect.",
   "7b10d40dd15938e5": "Din telefon kan nå den här datorn. Logga in i appen med samma konto.",
@@ -16145,7 +16164,7 @@
     ["path"],
     " körs först i en ny terminal. Ta bort den för att använda T3 Codes."
   ],
-  "003d296d65c98d09": "Kör T3 Codes CLI som `t3` från valfri terminal.",
+  "482012344363b487": ["Kör appens CLI med ", ["command"], " från valfri terminal."],
   "497204e7b2dfae2d": ["Installerad i ", ["path"], ". Öppna en ny terminal för att använda den."],
   "08a21c563e58a6e1": [
     "Installerad i ",
@@ -16155,10 +16174,12 @@
     ". Öppna en ny terminal för att använda den."
   ],
   "0f4950bf5da43e32": ["Installerad i ", ["path"], ", som inte finns i din PATH än."],
-  "06d1d1d6663b2bf2": [
+  "180cde26bbd26b56": [
     "Installerad i ",
     ["path"],
-    ", som inte finns i din PATH än. Lägg till mappen i din PATH för att köra `t3`."
+    ", som inte finns i din PATH än. Lägg till mappen i din PATH för att köra ",
+    ["command"],
+    "."
   ],
   "9fcba6ab75be131d": "Ta bort",
   "5a7141d30e272792": "Installera",
@@ -17734,6 +17755,9 @@
   "dfabc4c20ab78d41": "Inga licenser matchar sökningen.",
   "a6f0345697704afa": "Läser in meddelanden om öppen källkod…",
   "b52370a0dcac31a2": "Spela upp förhandsvisningen av panelanimeringen igen",
+  "f19424feb82adea3": ["Flytta upp ", ["account"]],
+  "03e3e87066d83f04": ["Flytta ned ", ["account"]],
+  "fa5b9a081dbb30b1": ["Ta bort ", ["account"]],
   "1ecf552066a9867c": ["Skicka ", ["signal"]],
   "7048eb1a797cac72": [
     "Skicka ",
@@ -19132,6 +19156,7 @@
   "a468efeb1dea3419": "Granska processer, resursanvändning och loggar i den här miljön.",
   "87cd79254ab0a7e9": "Granska processer, resursanvändning och loggar i en miljö i taget.",
   "191fbce0f977ee6b": "App",
+  "18858dcf5b0dfe1f": "PassToken är en inofficiell fork av T3 Code. Projektet är oberoende av T3 Tools, Inc.",
   "479399190a553894": "Organisation",
   "515276a96c03e6f4": [
     "Miljön hanteras av ",
@@ -19648,6 +19673,7 @@
   "1da5390b7fc0b145": "Minska",
   "a9d12fc831bed0a8": "Antal",
   "fb81ab8ccef840ae": "Öka",
+  "795f6b613f378165": "Ta bort",
   "dfaf91038762f8cb": "Enhet",
   "61c679fe5bf0e3ee": "Lägg till alternativ",
   "deba65f5e2f62288": [
@@ -21050,6 +21076,7 @@
   "cb8537abe04821da": "namn ikon emoji bild utcheckning ta bort radera",
   "6a8eb002d70c2a5f": "Standardmodell",
   "467875da50db85b7": "ny tråd projekt leverantör resonemang ansträngning reasoning effort",
+  "674e34b41d32747f": "automatiskt byte av leverantörskonto användningsgränser",
   "7faaa0f1c83fec5b": "reserv agent leverantör slut på användning nya trådar fallback",
   "6d8e3d01a4c7a48f": "ny tråd standard körläge övervakad godkännanden godkänn ändringar automatiskt full åtkomst",
   "07b88f0e514ec75b": "Färgschema",
@@ -21305,7 +21332,7 @@
   "5d79960ab601b701": "Välj kortkommando",
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
-  "18600b36873c0a35": "T3 Code start",
+  "e38b61ce847fe4e8": "PassToken start",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

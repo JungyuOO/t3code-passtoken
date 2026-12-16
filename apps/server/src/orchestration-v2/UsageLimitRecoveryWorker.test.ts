@@ -1,11 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
+  DEFAULT_PASS_TOKEN_SETTINGS,
   EnvironmentId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderTurnId,
+  type ServerProvider,
   RunId,
   ThreadId,
   TurnItemId,
@@ -401,6 +404,294 @@ describe("limitRecoveryCommand arming", () => {
               message.role === "user" ? [message.text] : [],
             ),
             resumed ? ["Review the change", "Continue where you left off."] : ["Review the change"],
+          );
+        }).pipe(Effect.provide(layerTest));
+      }),
+  );
+});
+
+describe("PassToken routing through provider turns", () => {
+  it.effect.each([
+    { summaryReply: undefined, finalState: "limited" },
+    {
+      summaryReply: "Preserve the initial user target. The first checks are done.",
+      finalState: "resume",
+    },
+    { summaryReply: null, finalState: "stopped" },
+  ] as const)(
+    "routes once per account and settles the chain as $finalState",
+    ({ summaryReply, finalState }) =>
+      Effect.gen(function* () {
+        const currentTime = "2026-09-03T12:00:00.000Z";
+        yield* TestClock.setTime(Date.parse(currentTime));
+        const cwd = yield* checkpointWorkspace("pass-token-mixed-providers");
+        const threadId = ThreadId.make("thread:pass-token");
+        const sources = [
+          {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "codex-test",
+            driver: ProviderDriverKind.make("codex"),
+          },
+          {
+            instanceId: ProviderInstanceId.make("claude"),
+            model: "claude-test",
+            driver: ProviderDriverKind.make("claudeAgent"),
+          },
+          {
+            instanceId: ProviderInstanceId.make("claude-backup"),
+            model: "claude-test",
+            driver: ProviderDriverKind.make("claudeAgent"),
+          },
+        ] as const;
+        const [primary, alternate, backup] = sources;
+        let firstUsedPercent = 45;
+        const summaryRequests: ProviderInstanceId[] = [];
+        let sweep: Effect.Effect<void> = Effect.void;
+        const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+        const adapters = sources.map((provider) =>
+          McpToolkitSupport.makeScriptedProviderAdapter({
+            ...provider,
+            cwd,
+            turns,
+            capabilities: ClaudeProviderCapabilities,
+          }),
+        );
+        const cachedRegistry = Layer.effect(
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+          Effect.gen(function* () {
+            const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+            return {
+              ...registry,
+              generateHandoffSummary: ({ modelSelection, history }) =>
+                Effect.sync(() => {
+                  summaryRequests.push(modelSelection.instanceId);
+                  assert.include(history, "Initial user target");
+                  return summaryReply ?? null;
+                }),
+              getSnapshots: (ids) =>
+                Effect.sync(() =>
+                  sources
+                    .filter((entry) => ids.has(entry.instanceId))
+                    .map((source): ServerProvider => ({
+                      instanceId: source.instanceId,
+                      driver: source.driver,
+                      enabled: true,
+                      installed: true,
+                      status: "ready",
+                      version: null,
+                      checkedAt: currentTime,
+                      auth: { status: "authenticated" },
+                      models: [
+                        {
+                          slug: source.model,
+                          name: source.model,
+                          isCustom: false,
+                          capabilities: null,
+                        },
+                      ],
+                      skills: [],
+                      slashCommands: [],
+                      usageLimits: {
+                        checkedAt: currentTime,
+                        windows: [
+                          {
+                            id: "session",
+                            kind: "session",
+                            label: "Session",
+                            usedPercent: source === primary ? firstUsedPercent : 30,
+                          },
+                        ],
+                      },
+                    })),
+                ),
+            };
+          }),
+        ).pipe(Layer.provide(ProviderAdapterRegistry.layerFromAdapters(adapters)));
+        const base = McpToolkitSupport.makeMcpTestBaseLayer({
+          adapterRegistry: cachedRegistry,
+          name: "pass-token-mixed-providers",
+          settings: {
+            providerInstances: Object.fromEntries(
+              sources.map((entry) => [
+                entry.instanceId,
+                { driver: entry.driver, enabled: true, config: {} },
+              ]),
+            ),
+            passToken: {
+              ...DEFAULT_PASS_TOKEN_SETTINGS,
+              enabled: true,
+              contextBudget: 2_000,
+              summarize: summaryReply !== undefined,
+              models: sources.map(({ instanceId, model }) => ({ instanceId, model })),
+            },
+          },
+        });
+        const layerTest = UsageLimitRecoveryWorker.layer.pipe(
+          Layer.provide(
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+                Effect.gen(function* () {
+                  const context = yield* Effect.context<R>();
+                  sweep = work.pipe(Effect.provideContext(context), Effect.orDie);
+                }),
+            }),
+          ),
+          Layer.provideMerge(base),
+        );
+
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+            orchestrator.streamDomainEventsFrom(0).pipe(
+              Stream.filter((event) => event.threadId === threadId && predicate(event)),
+              Stream.take(1),
+              Stream.runDrain,
+            );
+          const start = (instanceId: ProviderInstanceId) =>
+            watch(
+              (event) =>
+                event.type === "provider-turn.updated" &&
+                event.providerInstanceId === instanceId &&
+                event.payload.status === "running",
+            );
+          const terminal = Effect.fn("PassTokenTest.terminal")(function* (
+            entry: McpToolkitSupport.ScriptedStartedTurn,
+            status: "completed" | "failed",
+            resetAt?: string,
+          ) {
+            const id = ProviderTurnId.make("provider-turn:" + entry.turn.attemptId);
+            const driver = entry.turn.providerThread.driver;
+            yield* Queue.offer(entry.events, {
+              type: "turn.terminal",
+              driver,
+              providerThreadId: entry.turn.providerThread.id,
+              providerTurnId: id,
+              runOrdinal: entry.turn.runOrdinal,
+              threadDisposition: "reusable",
+              ...(status === "failed"
+                ? {
+                    status,
+                    failureItemOrdinal: entry.turn.runOrdinal * 100 + 99,
+                    failure: {
+                      class: "usage_limit" as const,
+                      message: "Account usage limit reached",
+                      code: null,
+                      retryable: null,
+                      ...(resetAt === undefined ? {} : { resetAt }),
+                    },
+                  }
+                : { status, failure: null }),
+            });
+            yield* watch(
+              (event) =>
+                event.type === "run.updated" &&
+                event.payload.id === entry.turn.runId &&
+                event.payload.status === status,
+            );
+          });
+
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("pass-token:create"),
+            threadId,
+            projectId: ProjectId.make("project:pass-token"),
+            title: "PassToken",
+            modelSelection: { instanceId: primary.instanceId, model: primary.model },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const send = (id: string, text: string) =>
+            orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(id),
+              threadId,
+              messageId: MessageId.make(id),
+              text,
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+              createdBy: "user",
+              creationSource: "web",
+            });
+          yield* send("pass-token:one", "Initial user target. " + "x".repeat(11_000));
+          yield* worker.drain();
+          yield* start(primary.instanceId);
+          yield* terminal(turns[0]!, "completed");
+          yield* worker.drain();
+
+          firstUsedPercent = 95;
+          yield* send("pass-token:two", "Continue the change");
+          yield* worker.drain();
+          yield* start(alternate.instanceId);
+          const switched = turns[1]!;
+          assert.equal(switched.turn.modelSelection.instanceId, alternate.instanceId);
+          assert.include(switched.turn.message.text, "t3_thread_read");
+          assert.include(switched.turn.message.text, "Continue the change");
+          assert.isBelow(Buffer.byteLength(switched.turn.message.text), 8_100);
+          assert.deepEqual(summaryRequests, summaryReply === undefined ? [] : [primary.instanceId]);
+          if (summaryReply) assert.include(switched.turn.message.text, summaryReply);
+
+          yield* terminal(switched, "failed");
+          yield* watch(
+            (event) =>
+              event.type === "run.created" &&
+              event.payload.providerInstanceId === backup.instanceId,
+          );
+          yield* worker.drain();
+          yield* start(backup.instanceId);
+          const resumed = turns[2]!;
+          assert.isUndefined(resumed.turn.resume);
+          assert.include(resumed.turn.message.text, "Continue where you left off.");
+          const resetAt = finalState === "limited" ? undefined : "2026-09-03T12:01:00.000Z";
+          yield* terminal(resumed, "failed", resetAt);
+          if (resetAt !== undefined) {
+            yield* watch(
+              (event) =>
+                event.type === "thread.metadata-updated" &&
+                event.payload.limitRecovery?.runId === resumed.turn.runId &&
+                event.payload.limitRecovery.passToken === true,
+            );
+            if (finalState === "stopped") {
+              yield* orchestrator.dispatch({
+                type: "thread.stop",
+                commandId: CommandId.make("pass-token:stop"),
+                threadId,
+              });
+            }
+            yield* TestClock.adjust("1 minute");
+            yield* sweep;
+            yield* worker.drain();
+          }
+          assert.isFalse(yield* orchestrator.recoverPassTokenRun(threadId, resumed.turn.runId));
+          assert.isFalse(yield* orchestrator.recoverPassTokenRun(threadId, switched.turn.runId));
+          assert.deepEqual(summaryRequests, summaryReply === undefined ? [] : [primary.instanceId]);
+
+          const projected = yield* orchestrator.getThreadProjection(threadId);
+          assert.deepEqual(
+            projected.runs.map((run) => run.providerInstanceId),
+            [
+              ...sources.map((source) => source.instanceId),
+              ...(finalState === "resume" ? [backup.instanceId] : []),
+            ],
+          );
+          const handoff = projected.contextHandoffs.find(
+            (entry) => entry.targetRunId === switched.turn.runId,
+          );
+          assert.equal(handoff?.history?.summary, summaryReply);
+          assert.deepEqual(projected.runs[2]?.passToken?.attemptedInstanceIds, [
+            primary.instanceId,
+            alternate.instanceId,
+          ]);
+          assert.lengthOf(
+            projected.turnItems.filter(
+              (item) =>
+                item.type === "system_notice" && item.title === "PassToken switched providers",
+            ),
+            2,
           );
         }).pipe(Effect.provide(layerTest));
       }),

@@ -28,19 +28,19 @@
   "c94fd55a1205c79a": ["Pobieranie wersji ", ["version"], " (", ["percent"], "%)."],
   "542df728e6d87def": "Sprawdź dostępne aktualizacje na stronie wydań.",
   "c53bda742e62e95f": "Otwórz stronę wydań",
-  "d9798df2bfdb7606": "Zarządzana zasada Twojej organizacji zablokowała uruchomienie T3 Code. Przekaż poniższe szczegóły administratorowi IT.",
+  "8625869d309172bf": "Zarządzana zasada Twojej organizacji zablokowała uruchomienie PassToken. Przekaż poniższe szczegóły administratorowi IT.",
   "1b72f23fba113a64": "Ta wersja T3 Code nie obsługuje historii migracji bazy danych. Użyj wersji, która ostatnio zapisała dane w tej bazie, lub zainstaluj zgodną aktualizację.",
-  "c92718b6fe31d19d": "Nie udało się uruchomić T3 Code",
   "2a1bb6d6e945a5e9": "Skopiuj szczegóły",
   "36376190a4b2e0fa": "Zakończ",
   "8ac85f6f6b935f15": "Serwer nie zwrócił żadnych komunikatów.",
   "4b99117c06a10209": ["Wersja ", ["version"], ". Dzienniki: ", ["logDir"]],
-  "c7854618856ecd2f": [
+  "edd96730f34568e8": [
     "Wersja ",
     ["version"],
-    ". T3 Code spróbuje ponownie w tle. Dzienniki: ",
+    ". PassToken spróbuje ponownie w tle. Dzienniki: ",
     ["logDir"]
   ],
+  "2d8be6e2bedf75b6": "Nie udało się uruchomić PassToken",
   "4f12f349194f1c68": "Backend WSL nadal jest niedostępny",
   "1f0546c43b56fda7": "Przy tym uruchomieniu T3 Code użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",

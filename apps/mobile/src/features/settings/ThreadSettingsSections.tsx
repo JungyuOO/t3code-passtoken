@@ -5,6 +5,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import {
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
+  AuthOrchestrationOperateScope,
   isManagedSettingPath,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
@@ -21,10 +22,12 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
+import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
+import { PassTokenSettingsRows } from "./PassTokenSettingsRows";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -174,11 +177,16 @@ export function AutoSettleSettingsRows(props: {
   readonly write: (patch: ServerSettingsPatch) => void;
   readonly pending: boolean;
 }) {
+  const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const m = useMessages();
   const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const writableEnvironments = useEnvironmentsWithScope(selectedTargets, AuthSettingsWriteScope);
+  const agentEnvironments = useEnvironmentsWithScope(
+    selectedTargets,
+    AuthOrchestrationOperateScope,
+  );
   const projectSelected = selectedProjectKey !== null;
 
   const projectMembers = projectSelected
@@ -248,6 +256,17 @@ export function AutoSettleSettingsRows(props: {
             onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
           />
         </SettingsSection>
+      ) : null}
+      {!projectSelected && selectedTargets.length === 1 && displayTargets.length === 1 ? (
+        <PassTokenSettingsRows
+          key={reference.environment.environmentId}
+          settings={referenceSettings.passToken}
+          providers={providersByEnvironment.get(reference.environment.environmentId) ?? []}
+          disabled={
+            disabledFor("passToken") || !agentEnvironments.has(reference.environment.environmentId)
+          }
+          onChange={(passToken) => props.write({ passToken })}
+        />
       ) : null}
       <SettingsSection title={gt`Auto-settle`}>
         <SettingsSwitchRow

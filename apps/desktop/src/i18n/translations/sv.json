@@ -32,19 +32,19 @@
   "c94fd55a1205c79a": ["Laddar ner ", ["version"], " (", ["percent"], " %)."],
   "542df728e6d87def": "Sök efter uppdateringar på versionssidan.",
   "c53bda742e62e95f": "Öppna versioner",
-  "d9798df2bfdb7606": "Din organisations hanterade policy hindrade T3 Code från att starta. Skicka informationen nedan till din IT-administratör.",
+  "8625869d309172bf": "Din organisations hanterade policy hindrade PassToken från att starta. Skicka informationen nedan till din IT-administratör.",
   "1b72f23fba113a64": "Den här versionen av T3 Code stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering.",
-  "c92718b6fe31d19d": "T3 Code kunde inte starta",
   "2a1bb6d6e945a5e9": "Kopiera detaljer",
   "36376190a4b2e0fa": "Avsluta",
   "8ac85f6f6b935f15": "Servern skrev ingen utdata.",
   "4b99117c06a10209": ["Version ", ["version"], ". Loggar: ", ["logDir"]],
-  "c7854618856ecd2f": [
+  "edd96730f34568e8": [
     "Version ",
     ["version"],
-    ". T3 Code försöker igen i bakgrunden. Loggar: ",
+    ". PassToken försöker igen i bakgrunden. Loggar: ",
     ["logDir"]
   ],
+  "2d8be6e2bedf75b6": "PassToken kunde inte starta",
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "1f0546c43b56fda7": "T3 Code använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",

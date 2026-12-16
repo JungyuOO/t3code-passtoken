@@ -21,6 +21,13 @@ describe("resolveTriageCommand", () => {
       resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.t3/bin/t3"))),
     ).resolves.toBe("/home/me/.t3/bin/t3 triage");
   });
+
+  it("uses the separate PassToken command when its launcher is on the Windows PATH", async () => {
+    const onPath = { ...notOnPath("C:\\Users\\me\\.passtoken\\bin\\passtoken.cmd"), onPath: true };
+    await expect(resolveTriageCommand(desktopWith(async () => onPath))).resolves.toBe(
+      "passtoken triage",
+    );
+  });
 });
 
 const environment: BootErrorEnvironment = {

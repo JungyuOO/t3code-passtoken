@@ -353,6 +353,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("new thread project provider reasoning effort")],
   },
   {
+    id: "pass-token",
+    title: msg("PassToken"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("automatic provider account switching usage limits")],
+    environmentOnly: true,
+  },
+  {
     id: "fallback-model",
     title: msg("Fallback model"),
     to: "/settings/threads",

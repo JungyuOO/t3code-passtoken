@@ -510,6 +510,7 @@ export const OrchestrationV2LimitRecovery = Schema.Struct({
   resetAt: IsoDateTime,
   autoResume: Schema.Boolean,
   snooze: Schema.optional(Schema.Boolean),
+  passToken: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2LimitRecovery = typeof OrchestrationV2LimitRecovery.Type;
 
@@ -934,6 +935,15 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+const OrchestrationV2PassTokenSwitch = Schema.Struct({
+  source: ModelSelection,
+  attemptedInstanceIds: Schema.Array(ProviderInstanceId),
+  contextBudget: Schema.NullOr(Schema.Literals([2_000, 4_000, 8_000])),
+  showNotice: Schema.Boolean,
+  summarize: Schema.Boolean,
+});
+export type OrchestrationV2PassTokenSwitch = typeof OrchestrationV2PassTokenSwitch.Type;
+
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -958,6 +968,7 @@ export const OrchestrationV2Run = Schema.Struct({
   restartContinuationOfRunId: Schema.optional(RunId),
   manualContinuationOfRunId: Schema.optional(RunId),
   usageLimitContinuationOfRunId: Schema.optional(RunId),
+  passToken: Schema.optional(OrchestrationV2PassTokenSwitch),
   delegatedTaskId: Schema.optional(NodeId),
   workStartedAt: Schema.optional(Schema.DateTimeUtc),
   restartCancelledBackgroundWork: Schema.optional(
@@ -1478,6 +1489,7 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
       coverage: Schema.String,
       omittedItems: NonNegativeInt,
       omittedItemIds: Schema.optional(Schema.Array(TurnItemId)),
+      summary: Schema.optional(Schema.NullOr(Schema.String)),
     }),
   ),
   delivery: Schema.optional(

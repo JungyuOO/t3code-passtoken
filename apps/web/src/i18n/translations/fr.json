@@ -6027,6 +6027,16 @@
   "39adbae8d6cc5a6e": ["dans ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
   "cae675e4fe1f0bae": ["réinitialisation dans ", ["duration"]],
+  "95e4b3be76d51337": "PassToken",
+  "3073715e453792fe": "Activer le changement automatique",
+  "dd986c7bae8c6a9e": "Seuls les comptes de la liste reçoivent le contexte de la conversation. Ajoutez au moins deux comptes pour permettre le changement automatique.",
+  "efac85afd06839a2": "Sélectionnez un environnement pour modifier sa liste PassToken.",
+  "4c7273eccb1f5909": "Cette connexion ne permet pas d’exécuter des agents dans cet environnement.",
+  "6f67c980b049c361": "Ordre des comptes et des modèles",
+  "d9a80047d38c8ddb": "Ajouter un compte et un modèle",
+  "3687d39cc6876ee6": "Changer de modèle",
+  "3138603aaa1c51ea": "Choisir un compte",
+  "814b0afd11de726d": "Quota restant inconnu",
   "57b9b005b24f55c5": "Texte brut",
   "d09775b3946ffc98": "Assembleur",
   "2e90146a23faa738": "Demandez ce que vous voulez. @ fichiers, $ skills, / commandes",
@@ -7489,6 +7499,21 @@
   "5f1f54e42cd5b57a": "Worktree précédent",
   "68b22e747355ffc4": ["Clonage de ", ["name"]],
   "744985ab3a0d1e4e": "Annuler",
+  "1a4072e274ff6fee": "Seuil de quota restant",
+  "d9ef7e8edf54cc46": "Le compte change à ce pourcentage ou en dessous si le fournisseur indique le quota restant.",
+  "a377537c708e3736": "Compte suivant",
+  "944777aafdfc62c1": "Budget de contexte pour le transfert",
+  "2f7a643d34a17f18": "Continuer après avoir atteint une limite d’utilisation",
+  "3d18b4bedbe302b7": "Afficher les changements automatiques dans la conversation",
+  "7718d4741e87a6ba": "Reprendre à la réinitialisation si aucun compte n’est disponible",
+  "d14107a926b7cc09": "Demander un résumé au modèle source",
+  "ee6050e3e0b6c909": "Le résumé consomme une partie du quota du compte source.",
+  "a41980a4981ab67f": "Valeur par défaut de l’environnement",
+  "1dff1d9231e1f85f": "Ordre configuré",
+  "8d25da3a2b4bf332": "Quota restant le plus élevé",
+  "dc397d668cd2af42": "Réinitialisation la plus proche",
+  "1e3f573cd7dfe0e0": [["remaining"], " % restant"],
+  "c777dcec7fc957e8": [["tokens"], " jetons"],
   "60bbf444f2350154": "Échec de l’annulation du clonage",
   "ca12aec1c4a4dc0d": [["name"], " cloné"],
   "a268d27673dea311": "Ouvrir le projet",
@@ -13330,17 +13355,14 @@
   ],
   "e91952ce5869d80c": "maintenant",
   "216ab7514aea1d61": "Commencer sans agent",
-  "3ea437f214bc0c1d": "Retour",
-  "b089e0792d542bed": [
-    "T3 Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
+  "bf1685ad21c86b20": "PassToken est une version dérivée non officielle de T3 Code. Le projet est indépendant de T3 Tools, Inc.",
+  "d4a4d23bad0d0402": [
+    "L’application peut transmettre des données d’utilisation pseudonymisées. Pour désactiver cet envoi, consultez la",
     " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "politique de confidentialité"
-    },
+    { "t": "a", "i": 1, "c": "politique de confidentialité" },
     "."
   ],
+  "3ea437f214bc0c1d": "Retour",
   "b33f35083757b42c": [
     "Consultez la",
     " ",
@@ -13364,12 +13386,9 @@
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
   "53d6f3510e1d2505": "Importez vos projets",
-  "01c6bbc1f4d6794d": [
-    "T3 Code peut lire votre historique de sessions ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+  "bf35eaec9cf5d66d": [
+    "PassToken peut lire votre historique de sessions ",
+    { "i": 1, "v": "v" },
     " pour trouver les dossiers dans lesquels vous avez travaillé et leurs remotes git."
   ],
   "f38cfff76578bff1": "Trouver mes projets",
@@ -13389,7 +13408,7 @@
       "v": "v"
     }
   ],
-  "0070a15f6b693068": "Utilisez T3 Code sur votre téléphone",
+  "fb9182f48f675d76": "Utiliser l’application mobile T3 Code d’origine",
   "37c66042ce1906da": "Scannez avec votre téléphone pour obtenir l’app.",
   "1b4364ef89b07f35": "Impossible de vérifier T3 Connect.",
   "7b10d40dd15938e5": "Votre téléphone peut joindre cet ordinateur. Connectez-vous à l’app avec le même compte.",
@@ -16305,7 +16324,11 @@
     ["path"],
     " passe en premier dans un nouveau terminal. Supprimez-le pour utiliser celui de T3 Code."
   ],
-  "003d296d65c98d09": "Exécutez la CLI de T3 Code sous le nom `t3` depuis n’importe quel terminal.",
+  "482012344363b487": [
+    "Exécutez la CLI de l’application avec ",
+    ["command"],
+    " depuis n’importe quel terminal."
+  ],
   "497204e7b2dfae2d": ["Installé dans ", ["path"], ". Ouvrez un nouveau terminal pour l’utiliser."],
   "08a21c563e58a6e1": [
     "Installé dans ",
@@ -16315,10 +16338,12 @@
     ". Ouvrez un nouveau terminal pour l’utiliser."
   ],
   "0f4950bf5da43e32": ["Installé dans ", ["path"], ", qui n’est pas encore dans votre PATH."],
-  "06d1d1d6663b2bf2": [
+  "180cde26bbd26b56": [
     "Installé dans ",
     ["path"],
-    ", qui n’est pas encore dans votre PATH. Ajoutez son dossier à votre PATH pour exécuter `t3`."
+    ", qui n’est pas encore dans votre PATH. Ajoutez son dossier à votre PATH pour exécuter ",
+    ["command"],
+    "."
   ],
   "9fcba6ab75be131d": "Supprimer",
   "5a7141d30e272792": "Installer",
@@ -17925,6 +17950,9 @@
   "dfabc4c20ab78d41": "Aucune licence ne correspond à cette recherche.",
   "a6f0345697704afa": "Chargement des mentions open source…",
   "b52370a0dcac31a2": "Rejouer l’aperçu de l’animation du panneau",
+  "f19424feb82adea3": ["Déplacer ", ["account"], " vers le haut"],
+  "03e3e87066d83f04": ["Déplacer ", ["account"], " vers le bas"],
+  "fa5b9a081dbb30b1": ["Retirer ", ["account"]],
   "1ecf552066a9867c": ["Envoyer ", ["signal"]],
   "7048eb1a797cac72": [
     "Envoyer ",
@@ -19338,6 +19366,7 @@
   "a468efeb1dea3419": "Inspectez les processus, l’utilisation des ressources et les journaux de cet environnement.",
   "87cd79254ab0a7e9": "Inspectez les processus, l’utilisation des ressources et les journaux d’un environnement à la fois.",
   "191fbce0f977ee6b": "App",
+  "18858dcf5b0dfe1f": "PassToken est une version dérivée non officielle de T3 Code. Le projet est indépendant de T3 Tools, Inc.",
   "479399190a553894": "Organisation",
   "515276a96c03e6f4": [
     "Cet environnement est géré par ",
@@ -19854,6 +19883,7 @@
   "1da5390b7fc0b145": "Diminuer",
   "a9d12fc831bed0a8": "Quantité",
   "fb81ab8ccef840ae": "Augmenter",
+  "795f6b613f378165": "Retirer",
   "dfaf91038762f8cb": "Unité",
   "61c679fe5bf0e3ee": "Ajouter une option",
   "deba65f5e2f62288": [
@@ -21276,6 +21306,7 @@
   "cb8537abe04821da": "nom icône emoji image extraction retirer supprimer",
   "6a8eb002d70c2a5f": "Modèle par défaut",
   "467875da50db85b7": "nouveau fil projet fournisseur effort de raisonnement",
+  "674e34b41d32747f": "changement automatique de compte fournisseur limites d’utilisation",
   "7faaa0f1c83fec5b": "secours agent fournisseur plus de quota nouveaux fils",
   "6d8e3d01a4c7a48f": "nouveau fil mode d’exécution par défaut supervisé approbations acceptation auto des modifications accès complet",
   "07b88f0e514ec75b": "Jeu de couleurs",
@@ -21529,7 +21560,7 @@
   "5d79960ab601b701": "Choisir un raccourci",
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
-  "18600b36873c0a35": "Accueil T3 Code",
+  "e38b61ce847fe4e8": "Accueil PassToken",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

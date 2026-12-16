@@ -21,39 +21,41 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
+import { resolveSelectableModel } from "./model.ts";
 
 const MINUTE = 60_000;
 
-export function exhaustedUsageWindow(
+function applicableUsageWindows(
   provider: ServerProvider | undefined,
   now: number,
   model?: string,
-) {
+  alias?: string,
+): readonly ServerProviderUsageWindow[] {
   const windows = provider?.usageLimits?.windows ?? [];
-  const exhausted = windows.filter(
-    (window) =>
-      (window.usedPercent ?? 0) >= 100 &&
-      (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
+  const active = windows.filter((window) => {
+    const providerId = model?.split("/")[0] ?? "";
+    const aliasProviderId = alias?.split("/")[0];
+    return (
+      (model === undefined ||
+        window.modelIds === undefined ||
+        window.modelIds.includes(model) ||
+        (alias !== undefined && window.modelIds.includes(alias))) &&
       (model === undefined ||
         window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
+        window.providerIds.includes(providerId) ||
+        (aliasProviderId !== undefined && window.providerIds.includes(aliasProviderId))) &&
       (!window.resetsAt ||
         !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
-  );
-  if (model === undefined) return exhausted[0];
+        Date.parse(window.resetsAt) > now)
+    );
+  });
+  if (model === undefined) return active;
   switch (provider?.driver) {
-    case "cursor": {
-      const api = exhausted.find((window) => window.id === "apiPercentUsed");
-      const auto = exhausted.find((window) => window.id === "autoPercentUsed");
-      return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
-    }
     case "antigravity": {
       // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
       const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
       const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
+      return active.filter((window) => {
         const pool = window.id.match(/^(gemini|3p)-/)?.[1];
         return (
           pool === undefined ||
@@ -63,19 +65,214 @@ export function exhaustedUsageWindow(
       });
     }
     case "codex": {
-      // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
+      // Seat-based plans spend credits only past their plan windows.
       const hasPlanWindows = windows.some(
         (window) => window.id === "primary" || window.id === "secondary",
       );
-      return exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
+      return hasPlanWindows ? active.filter((window) => window.id !== "individual") : active;
     }
     case "opencode":
-      return exhausted.find(
+      return active.filter(
         (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
       );
     default:
-      return exhausted[0];
+      return active;
   }
+}
+
+const cursorModelCanUseAutoPool = (model: string) => /^(auto|default|grok|composer)/.test(model);
+
+export function exhaustedUsageWindow(
+  provider: ServerProvider | undefined,
+  now: number,
+  model?: string,
+) {
+  const exhausted = applicableUsageWindows(provider, now, model).filter(
+    (window) => window.usedPercent >= 100,
+  );
+  if (provider?.driver === "cursor" && model !== undefined) {
+    const api = exhausted.find((window) => window.id === "apiPercentUsed");
+    return cursorModelCanUseAutoPool(model)
+      ? exhausted.find((window) => window.id === "autoPercentUsed") && api
+      : api;
+  }
+  return exhausted[0];
+}
+
+// Default health probes are five minutes apart. Keep a few intervals of tolerance for busy hosts.
+const MAX_PASS_TOKEN_QUOTA_AGE_MS = 15 * MINUTE;
+
+function resolveQuotaReset(reset: string | undefined): number {
+  const millis = reset === undefined ? NaN : Date.parse(reset);
+  return Number.isFinite(millis) ? millis : Infinity;
+}
+
+export function passTokenModelQuota(
+  provider: ServerProvider | undefined,
+  model: string,
+  now: number,
+) {
+  const limits = provider?.usageLimits;
+  if (!limits || limits.unavailable || limits.needsUsageAccess) return null;
+  const checkedAt = Date.parse(limits.checkedAt);
+  if (!Number.isFinite(checkedAt) || now - checkedAt > MAX_PASS_TOKEN_QUOTA_AGE_MS) return null;
+
+  const slug = provider
+    ? (resolveSelectableModel(provider.driver, model, provider.models) ?? model)
+    : model;
+  const windows = applicableUsageWindows(provider, now, slug, model).filter((window) =>
+    Number.isFinite(window.usedPercent),
+  );
+  let limiting: ServerProviderUsageWindow | undefined;
+  if (provider?.driver === "cursor") {
+    const api = windows.find((window) => window.id === "apiPercentUsed");
+    if (cursorModelCanUseAutoPool(slug)) {
+      const auto = windows.find((window) => window.id === "autoPercentUsed");
+      if (!api || !auto) return null;
+      // These models can still run when either pool has room.
+      limiting = api.usedPercent <= auto.usedPercent ? api : auto;
+      if (
+        api.usedPercent === auto.usedPercent &&
+        resolveQuotaReset(auto.resetsAt) < resolveQuotaReset(api.resetsAt)
+      ) {
+        limiting = auto;
+      }
+    } else {
+      limiting = api;
+    }
+  } else {
+    for (const window of windows) {
+      if (
+        !limiting ||
+        window.usedPercent > limiting.usedPercent ||
+        (window.usedPercent === limiting.usedPercent &&
+          resolveQuotaReset(window.resetsAt) > resolveQuotaReset(limiting.resetsAt))
+      ) {
+        limiting = window;
+      }
+    }
+  }
+  return limiting
+    ? {
+        remainingPercent: 100 - limiting.usedPercent,
+        resetsAt: limiting.resetsAt ?? null,
+      }
+    : null;
+}
+
+export function choosePassTokenModel(input: {
+  readonly settings: Pick<
+    ServerSettings,
+    "passToken" | "providerInstances" | "projectSettingsOverrides"
+  >;
+  readonly projectId: ProjectId | null;
+  readonly providers: readonly ServerProvider[];
+  readonly current: ModelSelection;
+  readonly now: number;
+  readonly force?: boolean;
+  readonly excludedInstanceIds?: ReadonlySet<ProviderInstanceId>;
+}): ModelSelection | null {
+  const { settings, projectId, providers, current, now, force, excludedInstanceIds } = input;
+  const { enabled, models, thresholdPercent, strategy } = settings.passToken;
+  if (!enabled || models.length < 2) return null;
+
+  const byInstance = new Map(providers.map((provider) => [provider.instanceId, provider]));
+  const source = byInstance.get(current.instanceId);
+  const sourceSlug = source
+    ? (resolveSelectableModel(source.driver, current.model, source.models) ?? current.model)
+    : current.model;
+  const currentIndex = models.findIndex(
+    (selection) =>
+      selection.instanceId === current.instanceId &&
+      (selection.model === current.model ||
+        (source !== undefined &&
+          resolveSelectableModel(source.driver, selection.model, source.models) === sourceSlug)),
+  );
+  if (currentIndex === -1) return null;
+  const sourceQuota = passTokenModelQuota(source, current.model, now);
+  if (!force && (sourceQuota === null || sourceQuota.remainingPercent > thresholdPercent))
+    return null;
+
+  const resolveAccountKey = accountKeyResolver(providers.map(nativeReport));
+  const attemptedAccounts = new Set<string>();
+  const attemptedFingerprints = new Set<string>();
+  for (const provider of providers) {
+    if (
+      provider.instanceId !== current.instanceId &&
+      !excludedInstanceIds?.has(provider.instanceId)
+    )
+      continue;
+    const key = resolveAccountKey(nativeReport(provider));
+    if (key) attemptedAccounts.add(key);
+    const fingerprint = provider.usageLimits?.credentialFingerprint;
+    if (fingerprint) attemptedFingerprints.add(fingerprint);
+  }
+  const ordered =
+    strategy === "priority"
+      ? [...models.slice(currentIndex + 1), ...models.slice(0, currentIndex)]
+      : models;
+  const known = [];
+  let unknown: ModelSelection | null = null;
+  for (const selection of ordered) {
+    if (
+      selection.instanceId === current.instanceId ||
+      excludedInstanceIds?.has(selection.instanceId)
+    )
+      continue;
+    const provider = byInstance.get(selection.instanceId);
+    if (
+      !provider?.enabled ||
+      !provider.installed ||
+      provider.status === "error" ||
+      provider.status === "disabled" ||
+      provider.auth.status === "unauthenticated" ||
+      !isProviderAvailable(provider) ||
+      !resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId)
+    )
+      continue;
+    const key = resolveAccountKey(nativeReport(provider));
+    const fingerprint = provider.usageLimits?.credentialFingerprint;
+    if (
+      (key && attemptedAccounts.has(key)) ||
+      (fingerprint && attemptedFingerprints.has(fingerprint))
+    )
+      continue;
+    if (provider.updateRequiredModels?.some((model) => model.slug === selection.model)) continue;
+    if (
+      provider.models.length > 0 &&
+      !provider.modelsIncomplete &&
+      !provider.modelsRetained &&
+      resolveSelectableModel(provider.driver, selection.model, provider.models) === null
+    )
+      continue;
+    const quota = passTokenModelQuota(provider, selection.model, now);
+    if (quota === null) {
+      if (
+        (strategy === "priority" || force) &&
+        !exhaustedUsageWindow(
+          provider,
+          now,
+          resolveSelectableModel(provider.driver, selection.model, provider.models) ??
+            selection.model,
+        )
+      ) {
+        unknown ??= selection;
+      }
+    } else if (quota.remainingPercent > thresholdPercent) {
+      if (strategy === "priority") return selection;
+      known.push({ selection, ...quota });
+    }
+  }
+  if (strategy === "remaining") {
+    known.sort((left, right) => right.remainingPercent - left.remainingPercent);
+  } else if (strategy === "reset") {
+    known.sort(
+      (left, right) =>
+        resolveQuotaReset(left.resetsAt ?? undefined) -
+        resolveQuotaReset(right.resetsAt ?? undefined),
+    );
+  }
+  return known[0]?.selection ?? unknown;
 }
 
 export function resolveNewThreadModelSelection(input: {

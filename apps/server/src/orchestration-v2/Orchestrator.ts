@@ -61,6 +61,7 @@ import {
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2ModelSwitch,
   type OrchestrationV2Run,
+  type OrchestrationV2PassTokenSwitch,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadShellSnapshot,
@@ -97,6 +98,7 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { choosePassTokenModel } from "@t3tools/shared/usageLimits";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -254,7 +256,7 @@ import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
-import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import { limitRecoveryCommand, USAGE_LIMIT_CONTINUATION_TEXT } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -481,6 +483,16 @@ type DispatchCommand =
   | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" }>
   | RunInterruptCommand;
 
+interface PassTokenRoute {
+  readonly selection: ModelSelection;
+  readonly passToken: OrchestrationV2PassTokenSwitch;
+}
+
+const PassTokenRecovery = Context.Reference<PassTokenRoute | "arm" | undefined>(
+  "t3/orchestration-v2/PassTokenRecovery",
+  { defaultValue: () => undefined },
+);
+
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
   readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
@@ -520,6 +532,10 @@ export interface OrchestratorV2Shape {
   readonly dispatch: (
     command: DispatchCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  readonly recoverPassTokenRun: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<boolean, OrchestratorV2Error>;
   readonly autoArmLimitRecovery: (input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
@@ -1211,6 +1227,33 @@ function followsCurrentConversation(
     message?.delegatedCompletion !== undefined ||
     message?.followsThreadSelection === true ||
     (message?.notification?.source.kind === "monitor" && !isBufferedProviderNotification(message))
+  );
+}
+
+function passTokenEligibleMessage(
+  message: Pick<
+    OrchestrationV2ConversationMessage,
+    | "createdBy"
+    | "creationSource"
+    | "scheduledTaskId"
+    | "senderThreadId"
+    | "linkedSender"
+    | "notification"
+    | "delegatedCompletion"
+    | "context"
+    | "text"
+    | "attachments"
+  >,
+): boolean {
+  return (
+    (message.createdBy === "user" || message.scheduledTaskId !== undefined) &&
+    message.creationSource !== "provider" &&
+    message.senderThreadId === undefined &&
+    message.linkedSender === undefined &&
+    message.notification === undefined &&
+    message.delegatedCompletion === undefined &&
+    message.context?.guest === undefined &&
+    !isSlashCommand(message)
   );
 }
 
@@ -2094,6 +2137,153 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return false;
   });
 
+  const passTokenThreadReady = Effect.fn("Orchestrator.passTokenThreadReady")(function* (
+    projection: OrchestrationV2ThreadProjection,
+  ) {
+    const { thread, runtimeRequests, runs, providerThreads, providerSessions } = projection;
+    if (
+      thread.archivedAt !== null ||
+      thread.deletedAt !== null ||
+      (thread.handoff !== undefined && thread.handoff.state !== "failed") ||
+      isDelegatedAppThread(thread) ||
+      isProviderNativeSubagentThread(thread) ||
+      pendingForkTransferForThread(projection) !== undefined ||
+      pendingMergeBackTransfersForThread(projection).length > 0 ||
+      runs.some(isActiveRun) ||
+      runtimeRequests.some((request) => request.status === "pending") ||
+      providerThreads.some(
+        (candidate) =>
+          candidate.appThreadId === thread.id &&
+          (candidate.pendingBackgroundTasks?.length ?? 0) > 0,
+      )
+    ) {
+      return false;
+    }
+    for (const session of providerSessions) {
+      if (
+        session.status !== "stopped" &&
+        session.status !== "error" &&
+        (yield* sessionHasBackgroundWork(session, providerThreads))
+      )
+        return false;
+    }
+    return true;
+  });
+
+  const getPassTokenRoute = Effect.fn("Orchestrator.getPassTokenRoute")(function* (input: {
+    readonly projection: OrchestrationV2ThreadProjection;
+    readonly current: ModelSelection;
+    readonly settings: ServerSettingsValue;
+    readonly now: DateTime.Utc;
+    readonly failed?: OrchestrationV2Run;
+  }) {
+    const { projection, current, settings, now, failed } = input;
+    if (
+      !settings.passToken.enabled ||
+      settings.passToken.models.length < 2 ||
+      providerAdapters.getSnapshots === undefined ||
+      !settings.passToken.models.some((model) => model.instanceId === current.instanceId)
+    )
+      return undefined;
+
+    const providers = yield* providerAdapters.getSnapshots(
+      new Set(settings.passToken.models.map((selection) => selection.instanceId)),
+    );
+    const attemptedInstanceIds = new Set(failed?.passToken?.attemptedInstanceIds);
+    attemptedInstanceIds.add(current.instanceId);
+    const excluded = new Set(attemptedInstanceIds);
+    while (true) {
+      const selection = choosePassTokenModel({
+        settings,
+        projectId: projection.thread.projectId,
+        providers,
+        current,
+        now: DateTime.toEpochMillis(now),
+        force: failed !== undefined,
+        excludedInstanceIds: excluded,
+      });
+      if (selection === null) return undefined;
+      if (!(yield* passTokenThreadReady(projection))) return undefined;
+      const snapshot = providers.find((provider) => provider.instanceId === selection.instanceId);
+      const metadata =
+        providerAdapters.getMetadata === undefined
+          ? undefined
+          : yield* providerAdapters
+              .getMetadata(selection.instanceId)
+              .pipe(Effect.orElseSucceed(() => null));
+      if (
+        (snapshot?.supportedRuntimeModes !== undefined &&
+          !snapshot.supportedRuntimeModes.includes(projection.thread.runtimeMode)) ||
+        metadata === null ||
+        (metadata !== undefined &&
+          (!metadata.enabled ||
+            !metadata.capabilities.context.acceptsSyntheticUserContext ||
+            !metadata.capabilities.context.canConsumeHandoffSummaries ||
+            !metadata.capabilities.context.supportsFullThreadHandoff ||
+            !metadata.capabilities.context.supportsDeltaHandoff))
+      ) {
+        excluded.add(selection.instanceId);
+        continue;
+      }
+      return {
+        selection,
+        passToken: {
+          source: current,
+          attemptedInstanceIds: [...attemptedInstanceIds],
+          contextBudget: settings.passToken.contextBudget,
+          showNotice: settings.passToken.showNotice,
+          summarize: failed === undefined && settings.passToken.summarize,
+        },
+      } satisfies PassTokenRoute;
+    }
+  });
+
+  const passTokenNotice = (
+    run: OrchestrationV2Run,
+    now: DateTime.Utc,
+  ): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> => {
+    if (!run.passToken?.showNotice) return [];
+    const { source } = run.passToken;
+    const target = run.modelSelection;
+    return [
+      {
+        type: "turn-item.updated",
+        threadId: run.threadId,
+        runId: run.id,
+        ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: idAllocator.derive.runSignalTurnItem({ runId: run.id, signal: "pass-token-switch" }),
+          threadId: run.threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: run.ordinal * 100 - 2,
+          type: "system_notice",
+          status: "completed",
+          title: "PassToken switched providers",
+          message:
+            "Switched from " +
+            source.model +
+            " (" +
+            source.instanceId +
+            ") to " +
+            target.model +
+            " (" +
+            target.instanceId +
+            ").",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        },
+      },
+    ];
+  };
+
   // Runs in every command transaction; avoid reading thousands of finished leaf nodes.
   const readCommandProjection = (
     threadId: ThreadId,
@@ -2886,20 +3076,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const originalSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const nowForQueue = options?.userStarted === true ? undefined : yield* DateTime.now;
+      const route =
+        settings.passToken.enabled &&
+        queuedMessage !== undefined &&
+        passTokenEligibleMessage(queuedMessage) &&
+        !usageLimitHoldsQueue(projection, originalSelection.instanceId, nowForQueue) &&
+        storedQueuedRun.freshContext !== true &&
+        storedQueuedRun.workspacePreparation === undefined &&
+        storedQueuedRun.steerWhenReadyRunId === undefined &&
+        storedQueuedRun.sourcePlanRef === undefined &&
+        storedQueuedRun.manualContinuationOfRunId === undefined &&
+        storedQueuedRun.restartContinuationOfRunId === undefined &&
+        storedQueuedRun.usageLimitContinuationOfRunId === undefined &&
+        modelSelectionsEqual(originalSelection, projection.thread.modelSelection)
+          ? yield* getPassTokenRoute({
+              projection,
+              settings,
+              current: originalSelection,
+              now: yield* DateTime.now,
+            })
+          : undefined;
+      const modelSelection = route?.selection ?? originalSelection;
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
+        ...(route === undefined ? {} : { passToken: route.passToken }),
       };
       // A limited provider would fail and consume every waiting message.
-      if (
-        usageLimitHoldsQueue(
-          projection,
-          queuedRun.providerInstanceId,
-          options?.userStarted === true ? undefined : yield* DateTime.now,
-        )
-      ) {
+      if (usageLimitHoldsQueue(projection, queuedRun.providerInstanceId, nowForQueue)) {
         return;
       }
       // Waits without a hold: lowering the thread's mode starts the queue again.
@@ -2923,7 +3131,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failedRun.startedAt === null &&
         failedRun.workspacePreparation?.type === "worktree" &&
         projection.thread.worktreePath === null;
-      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const instanceDisabled = instanceDisabledForProject(
         settings,
         projection.thread.projectId,
@@ -3183,6 +3390,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const canResumeAcrossInstances =
         !freshContext &&
+        route?.passToken.contextBudget == null &&
         switchPlan?.instanceChanged === true &&
         switchPlan.transition.type === "restart_and_resume" &&
         activeProviderThread !== undefined &&
@@ -3708,6 +3916,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           })),
           ...executionIdentityEvents,
+          ...passTokenNotice(startingRun, now),
           {
             type: "provider-thread.updated",
             threadId,
@@ -5533,6 +5742,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
     }
+    const passTokenArm =
+      command.type === "thread.metadata.update" && command.limitRecovery != null
+        ? (yield* PassTokenRecovery) === "arm"
+        : false;
     if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -5873,6 +6086,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false,
                     snooze: command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false,
                     requestId: command.commandId,
+                    ...(passTokenArm ||
+                    (command.limitRecovery.autoResume === undefined && previousRecovery?.passToken)
+                      ? { passToken: true as const }
+                      : {}),
                   };
           return {
             ...thread,
@@ -8173,6 +8390,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
     yield* ensureWithinTurnInputLimit(command, command.text);
+    const recovery = yield* PassTokenRecovery;
+    const automaticRecoveryRoute = recovery === "arm" ? undefined : recovery;
     const keepRunIds = [
       command.manualContinuationOfRunId,
       command.restartContinuationOfRunId,
@@ -8275,7 +8494,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
+      const passTokenResetAllowed =
+        recovery?.passToken !== true ||
+        (yield* serverSettings.getSettings.pipe(
+          Effect.orDie,
+          Effect.map(
+            ({ passToken }) =>
+              passToken.enabled &&
+              passToken.autoContinue &&
+              passToken.waitForReset &&
+              passToken.models.some(
+                (selection) =>
+                  selection.instanceId === projection.thread.modelSelection.instanceId &&
+                  selection.model === projection.thread.modelSelection.model,
+              ),
+          ),
+        ));
       if (
+        !passTokenResetAllowed ||
         run?.id !== command.usageLimitContinuationOfRunId ||
         failure?.class !== "usage_limit" ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
@@ -8301,16 +8537,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: {
             ...projection.thread,
-            ...(recovery?.autoResume &&
-            recovery.requestId === command.usageLimitRecoveryRequestId &&
-            recovery.runId === command.usageLimitContinuationOfRunId &&
-            (projection.thread.providerInstanceId !== run?.providerInstanceId ||
-              projection.runtimeRequests.some((request) => request.status === "pending") ||
-              (projection.thread.snoozedUntil != null &&
-                DateTime.toEpochMillis(projection.thread.snoozedUntil) >
-                  DateTime.toEpochMillis(now)))
-              ? { limitRecovery: { ...recovery, requestId: command.commandId } }
-              : {}),
+            ...(!passTokenResetAllowed && recovery !== undefined && recovery !== null
+              ? { limitRecovery: { ...recovery, autoResume: false } }
+              : recovery?.autoResume &&
+                  recovery.requestId === command.usageLimitRecoveryRequestId &&
+                  recovery.runId === command.usageLimitContinuationOfRunId &&
+                  (projection.thread.providerInstanceId !== run?.providerInstanceId ||
+                    projection.runtimeRequests.some((request) => request.status === "pending") ||
+                    (projection.thread.snoozedUntil != null &&
+                      DateTime.toEpochMillis(projection.thread.snoozedUntil) >
+                        DateTime.toEpochMillis(now)))
+                ? { limitRecovery: { ...recovery, requestId: command.commandId } }
+                : {}),
           },
         });
         return;
@@ -8876,7 +9114,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             summary: "Resumed thread",
           };
     const dispatchText =
-      command.manualContinuationOfRunId !== undefined
+      command.manualContinuationOfRunId !== undefined && automaticRecoveryRoute === undefined
         ? ""
         : delegatedCompletion === undefined
           ? command.text
@@ -9065,6 +9303,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !isBufferedProviderNotification(incomingMessage)
     ) {
       modelSelection = queueTailModelSelection(projection);
+    }
+    const route =
+      automaticRecoveryRoute ??
+      (!shouldQueue &&
+      dispatchMode.type === "start_immediately" &&
+      !freshContext &&
+      command.guestMessageId === undefined &&
+      command.sourcePlanRef === undefined &&
+      command.steerFollowUpOfRunId === undefined &&
+      command.manualContinuationOfRunId === undefined &&
+      command.restartContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      passTokenEligibleMessage(command) &&
+      modelSelectionsEqual(modelSelection, projection.thread.modelSelection)
+        ? yield* getPassTokenRoute({
+            projection,
+            settings: yield* serverSettings.getSettings.pipe(Effect.orDie),
+            current: modelSelection,
+            now: yield* DateTime.now,
+          })
+        : undefined);
+    if (route !== undefined) {
+      modelSelection = route.selection;
+      if (automaticRecoveryRoute === undefined && activeProviderThread !== undefined) {
+        projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+      }
     }
     yield* ensureGoalCommandSupported(command, command, modelSelection.instanceId);
     // Client messages resume held queues; server continuations and scheduled tasks do not.
@@ -9545,6 +9809,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const canResumeAcrossInstances =
       !freshContext &&
       isProviderSwitch &&
+      route?.passToken.contextBudget == null &&
       activeProviderThread.nativeThreadRef !== null &&
       providerSwitchPlan?.transition.type === "restart_and_resume";
     const releasableSessions = uniqueSessions([
@@ -9685,6 +9950,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: null,
         checkpointId: null,
         contextHandoffId: legacyImportHandoff?.id ?? null,
+        ...(route === undefined ? {} : { passToken: route.passToken }),
         ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
         ...(command.restartContinuationOfRunId === undefined
           ? {}
@@ -9841,6 +10107,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: run,
       });
+      for (const notice of passTokenNotice(run, now)) yield* emitEvent(notice);
       yield* completeSourcePlan(now);
       const supersededForkTransfer = supersedesForkTransfer
         ? pendingForkTransferForThread(projection)
@@ -10553,6 +10820,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         mergeBackHandoff?.id ??
         legacyImportRecoveryHandoff?.id ??
         null,
+      ...(route === undefined ? {} : { passToken: route.passToken }),
       ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
       ...(command.restartContinuationOfRunId === undefined
         ? {}
@@ -10935,6 +11203,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: run,
     });
+    for (const notice of passTokenNotice(run, now)) yield* emitEvent(notice);
     yield* completeSourcePlan(now);
     yield* emitEvent({
       type: "run-attempt.created",
@@ -18799,6 +19068,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "message.dispatch" &&
       command.restartContinuationOfRunId === undefined &&
       command.steerFollowUpOfRunId === undefined &&
+      (yield* PassTokenRecovery) === undefined &&
       (command.dispatchMode.type === "start_immediately" ||
         command.dispatchMode.type === "queue_after_active" ||
         command.dispatchMode.type === "defer_start")
@@ -19862,6 +20132,101 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
 
+  const recoverPassTokenRun: OrchestratorV2Shape["recoverPassTokenRun"] = Effect.fn(
+    "Orchestrator.recoverPassTokenRun",
+  )(function (threadId, runId) {
+    return threadDispatch.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        const config = settings.passToken;
+        if (!config.enabled || !config.autoContinue || config.models.length < 2) return false;
+        const commandId = CommandId.make("pass-token:continue:" + runId);
+        const command = {
+          type: "message.dispatch",
+          commandId,
+          messageId: MessageId.make(commandId),
+          threadId,
+          text: USAGE_LIMIT_CONTINUATION_TEXT,
+          attachments: [],
+          manualContinuationOfRunId: runId,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "server",
+        } as const;
+        const projection = yield* readCommandProjection(threadId, {
+          omitOlderCompletedRuns: true,
+          keepRunIds: [runId],
+        });
+        const { thread } = projection;
+        const failed = latestExecutedRun(projection.runs);
+        const failure = latestRootProviderFailure(failed, projection.turnItems);
+        const now = yield* DateTime.now;
+        if (
+          failed?.id !== runId ||
+          failed.status !== "failed" ||
+          failure?.class !== "usage_limit" ||
+          failed.delegatedTaskId !== undefined ||
+          failed.freshContext === true ||
+          failed.sourcePlanRef !== undefined ||
+          failed.workspacePreparation !== undefined ||
+          thread.settledOverride === "settled" ||
+          thread.settledAt !== null ||
+          (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now)) ||
+          thread.limitRecovery?.runId === runId ||
+          !modelSelectionsEqual(thread.modelSelection, failed.modelSelection) ||
+          !config.models.some((selection) => selection.instanceId === failed.providerInstanceId)
+        )
+          return false;
+        const message = projection.messages.find(
+          (candidate) => candidate.id === failed.userMessageId,
+        );
+        if (
+          !message ||
+          message.scheduledTaskId !== undefined ||
+          (failed.passToken === undefined && !passTokenEligibleMessage(message)) ||
+          (yield* stopReachedRun(command, threadId, runId))
+        )
+          return false;
+
+        const route = yield* getPassTokenRoute({
+          projection,
+          current: failed.modelSelection,
+          settings,
+          now,
+          failed,
+        });
+        if (route !== undefined) {
+          yield* dispatchWithReceiptEffect({ ...command, modelSelection: route.selection }).pipe(
+            Effect.provideService(PassTokenRecovery, route),
+          );
+          return true;
+        }
+        const reset = failure.resetAt;
+        if (
+          !config.waitForReset ||
+          !config.models.some(
+            (selection) =>
+              selection.instanceId === failed.providerInstanceId &&
+              selection.model === failed.modelSelection.model,
+          ) ||
+          reset == null ||
+          !Number.isFinite(Date.parse(reset)) ||
+          Date.parse(reset) <= DateTime.toEpochMillis(failed.completedAt ?? failed.requestedAt) ||
+          !(yield* passTokenThreadReady(projection))
+        )
+          return false;
+        yield* dispatchWithReceiptEffect({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("pass-token:arm:" + runId),
+          threadId,
+          limitRecovery: { runId, resetAt: reset, autoResume: true },
+        }).pipe(Effect.provideService(PassTokenRecovery, "arm"));
+        return true;
+      }),
+    );
+  });
+
   const shellProjectionError = (cause: unknown) =>
     new OrchestratorProjectionError({ threadId: ThreadId.make("thread:shell"), cause });
 
@@ -19887,6 +20252,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
+    recoverPassTokenRun,
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

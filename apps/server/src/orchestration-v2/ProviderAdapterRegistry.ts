@@ -3,8 +3,12 @@ import {
   ProviderSetupError,
   type OrchestrationV2ProviderCapabilities,
   type ServerProvider,
+  isProviderAvailable,
+  isProviderTextGenerationCapable,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
+import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -15,6 +19,8 @@ import { brokenRuntimeError } from "../provider/providerCompatibility.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { ProviderAdapterDriverCreateError } from "@t3tools/provider-core/server/adapterDriver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type { HandoffSummaryInput } from "@t3tools/provider-core/server/textGeneration";
+import { passTokenModelQuota } from "@t3tools/shared/usageLimits";
 
 const isProviderSetupError = Schema.is(ProviderSetupError);
 
@@ -49,6 +55,10 @@ export interface ProviderAdapterRegistryV2Shape {
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<ProviderAdapter.ProviderAdapter["Service"], ProviderAdapterRegistryV2Error>;
   readonly list: () => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
+  readonly getSnapshots?: (
+    ids: ReadonlySet<ProviderInstanceId>,
+  ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+  readonly generateHandoffSummary?: (input: HandoffSummaryInput) => Effect.Effect<string | null>;
   readonly getMetadata?: (instanceId: ProviderInstanceId) => Effect.Effect<
     {
       readonly driver: ProviderAdapter.ProviderAdapter["Service"]["driver"];
@@ -158,6 +168,40 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
           Effect.map((available) => available.map((instance) => instance.instanceId)),
         );
       }),
+      getSnapshots: Effect.fn("ProviderAdapterRegistry.getSnapshots")(function* (ids) {
+        const snapshots: ServerProvider[] = [];
+        for (const id of ids) {
+          const instance = yield* instances.getInstance(id);
+          if (instance !== undefined) snapshots.push(yield* instance.snapshot.getSnapshot);
+        }
+        return snapshots;
+      }),
+      generateHandoffSummary: Effect.fn("ProviderAdapterRegistry.generateHandoffSummary")(
+        function* (input) {
+          const instance = yield* instances.getInstance(input.modelSelection.instanceId);
+          if (!instance?.enabled || instance.textGeneration.generateHandoffSummary === undefined)
+            return null;
+          const snapshot = yield* instance.snapshot.getSnapshot;
+          const now = yield* Clock.currentTimeMillis;
+          const quota = passTokenModelQuota(snapshot, input.modelSelection.model, now);
+          if (
+            !snapshot.enabled ||
+            !snapshot.installed ||
+            snapshot.auth.status === "unauthenticated" ||
+            !isProviderAvailable(snapshot) ||
+            !isProviderTextGenerationCapable(snapshot) ||
+            quota === null ||
+            quota.remainingPercent <= 0
+          )
+            return null;
+          return yield* instance.textGeneration.generateHandoffSummary(input).pipe(
+            Effect.timeoutOption("20 seconds"),
+            Effect.map(Option.map((result) => result.summary.trim())),
+            Effect.map(Option.getOrNull),
+            Effect.orElseSucceed(() => null),
+          );
+        },
+      ),
       getMetadata: Effect.fn("ProviderAdapterRegistry.getMetadata")(function* (instanceId) {
         const instance = yield* instances.getInstance(instanceId);
         if (instance === undefined) {

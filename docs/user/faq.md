@@ -47,11 +47,11 @@ Open **Settings â†’ Environments**, select the machine, and choose **Details**â€
 
 ## Will I get banned for using my subscription?
 
-No. T3 Code stays within the TOS of Claude Code, Codex, Google Antigravity, Grok Build, and official ACP bindings.
+Each provider sets the rules for its own subscription. Use its supported sign-in or API options and check its terms before enabling automated switching between accounts. The providers decide whether a particular use is permitted.
 
 ## Can I add a bunch of accounts for one provider?
 
-T3 Code intentionally does not include an automatic multi-account switcher to avoid risking provider TOS bans. Adding a separate work/personal account is supported ([Codex](./providers-codex.md#use-multiple-accounts), [Claude](./providers-claude.md#multiple-accounts-and-presets)). For larger pools managed externally (e.g. via [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)), T3 Code can display pooled limits under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
+Upstream T3 Code leaves out automatic switching between accounts because providers may restrict switching that bypasses usage limits. This fork offers [opt-in PassToken switching](./usage.md#continue-a-thread-with-passtoken) for account and model pairs you choose. Check each provider's terms before automatically rotating paid accounts from the same service. Adding a separate work/personal account is supported ([Codex](./providers-codex.md#use-multiple-accounts), [Claude](./providers-claude.md#multiple-accounts-and-presets)). For larger pools managed externally (e.g. via [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)), T3 Code can display pooled limits under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
 
 ## Can I use an API key or OpenRouter instead of a subscription?
 

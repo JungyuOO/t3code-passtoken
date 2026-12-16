@@ -2,6 +2,8 @@ import { CommandId, MessageId, type OrchestrationV2Command } from "@t3tools/cont
 import * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 
+export const USAGE_LIMIT_CONTINUATION_TEXT = "Continue where you left off.";
+
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 
 export function limitRecoveryCommand(
@@ -60,7 +62,7 @@ export function limitRecoveryCommand(
     ...(recovery.requestId === undefined
       ? {}
       : { usageLimitRecoveryRequestId: recovery.requestId }),
-    text: "Continue where you left off.",
+    text: USAGE_LIMIT_CONTINUATION_TEXT,
     attachments: [],
     dispatchMode: { type: "start_immediately" },
     createdBy: "agent",

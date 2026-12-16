@@ -121,7 +121,17 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface HandoffSummaryInput {
+  readonly cwd: string;
+  readonly modelSelection: ModelSelection;
+  readonly history: string;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateHandoffSummary?: (
+    input: HandoffSummaryInput,
+  ) => Effect.Effect<{ readonly summary: string }, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

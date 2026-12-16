@@ -24,6 +24,7 @@ import {
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   parseGoalCommand,
+  resolveProjectProviderInstanceEnabled,
   RunId,
   RunAttemptId,
   NodeId,
@@ -80,6 +81,8 @@ import {
   contextUsageForHandoff,
   historicalMessage,
   latestNativeContextUsage,
+  renderHistory,
+  selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
 import {
   deliverContextHandoffs,
@@ -93,6 +96,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { restartSteerPrompt } from "./restartSteerPrompt.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
@@ -457,6 +461,7 @@ export const layer: Layer.Layer<
   | ProjectStore.ProjectStoreV2
   | ProjectSetupScriptRunner.ProjectSetupScriptRunner
   | ProviderAuthService.ProviderAuthService
+  | ProviderAdapterRegistry.ProviderAdapterRegistryV2
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | RunExecutionService.RunExecutionServiceV2
@@ -476,6 +481,7 @@ export const layer: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
+    const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
@@ -1883,8 +1889,12 @@ export const layer: Layer.Layer<
       ]
         .filter((part) => part !== "")
         .join("\n\n");
-      const tokenCap = yield* handoffTokenCapConfig.pipe(
+      const configuredTokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
+      );
+      const tokenCap = Math.min(
+        configuredTokenCap,
+        run.passToken?.contextBudget ?? configuredTokenCap,
       );
       const handoffContextForThread = (loadedProviderThread: OrchestrationV2ProviderThread) => {
         const measuredContext = latestNativeContextUsage(projection, providerThread);
@@ -2837,6 +2847,7 @@ export const layer: Layer.Layer<
       // Pending context turns the resume into a prompted turn, which needs no native resume.
       if (
         manualResume &&
+        run.passToken === undefined &&
         unsentResumeMessage === undefined &&
         session.resumeTurn === undefined &&
         !carriesPendingContext
@@ -3068,6 +3079,72 @@ export const layer: Layer.Layer<
           ],
         });
       });
+      const source = run.passToken?.source;
+      const generateSummary = providerAdapters.generateHandoffSummary;
+      const summaryCwd = resolvedRuntimePolicy.cwd;
+      if (
+        run.passToken?.summarize &&
+        source &&
+        generateSummary &&
+        !slashCommand &&
+        summaryCwd !== null
+      ) {
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        const allowed =
+          settings.passToken.enabled &&
+          settings.passToken.summarize &&
+          resolveProjectProviderInstanceEnabled(
+            settings,
+            projection.thread.projectId,
+            source.instanceId,
+          ) &&
+          settings.passToken.models.some(
+            (selection) =>
+              selection.instanceId === source.instanceId && selection.model === source.model,
+          );
+        const handoff = allowed
+          ? effectiveHandoffs.find(
+              (candidate) =>
+                candidate.id === run.contextHandoffId &&
+                candidate.targetRunId === run.id &&
+                candidate.delivery === undefined &&
+                candidate.history?.summary === undefined &&
+                candidate.fromProviderThreadIds.some((id) =>
+                  projection.providerThreads.some(
+                    (previous) =>
+                      previous.id === id && previous.providerInstanceId === source.instanceId,
+                  ),
+                ),
+            )
+          : undefined;
+        if (handoff?.history !== undefined) {
+          const history = handoff.history;
+          const selected = selectHistory({
+            ...history,
+            omittedItemIds: history.omittedItemIds ?? [],
+            budget: 24_000,
+          });
+          const quoted = renderHistory(selected.messages, selected.context);
+          if (Buffer.byteLength(quoted) >= 6_000 && (yield* isCurrentAttemptInStatus("running"))) {
+            // Mark before calling the provider so a restarted delivery never pays for the same summary twice.
+            let updated = { ...handoff, history: { ...history, summary: null as string | null } };
+            yield* persistHandoff(updated);
+            const summary = yield* generateSummary({
+              cwd: summaryCwd,
+              modelSelection: source,
+              history: quoted,
+            });
+            if (!(yield* isCurrentAttemptInStatus("running"))) return;
+            if (summary && Buffer.byteLength(summary) <= 3_000) {
+              updated = { ...updated, history: { ...history, summary } };
+              yield* persistHandoff(updated);
+            }
+            effectiveHandoffs = effectiveHandoffs.map((candidate) =>
+              candidate.id === updated.id ? updated : candidate,
+            );
+          }
+        }
+      }
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
@@ -3392,7 +3469,7 @@ export const layer: Layer.Layer<
           subagent.providerThreadId === null ? [] : [subagent.providerThreadId],
         ),
         providerTurnOrdinal: nextProviderTurnOrdinal(projection, providerThread.id, attempt.id),
-        resume: manualResume && unsentResumeMessage === undefined,
+        resume: manualResume && run.passToken === undefined && unsentResumeMessage === undefined,
         nativeThreadHasTurns:
           nativeInputRunIds.size > 0 ||
           (legacyInputRunIds.size > 0 &&

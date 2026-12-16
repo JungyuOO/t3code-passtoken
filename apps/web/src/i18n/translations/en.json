@@ -5888,6 +5888,16 @@
   "39adbae8d6cc5a6e": ["in ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
   "cae675e4fe1f0bae": ["resets in ", ["duration"]],
+  "95e4b3be76d51337": "PassToken",
+  "3073715e453792fe": "Enable automatic switching",
+  "dd986c7bae8c6a9e": "Only the listed accounts receive conversation context. Add at least two accounts to switch automatically.",
+  "efac85afd06839a2": "Select one environment to edit its PassToken list.",
+  "4c7273eccb1f5909": "This connection lacks permission to run agents on this environment.",
+  "6f67c980b049c361": "Account and model order",
+  "d9a80047d38c8ddb": "Add account and model",
+  "3687d39cc6876ee6": "Change model",
+  "3138603aaa1c51ea": "Choose an account",
+  "814b0afd11de726d": "Remaining usage unknown",
   "57b9b005b24f55c5": "Plain text",
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Ask anything. @ files, $ skills, / commands",
@@ -7308,6 +7318,21 @@
   "5f1f54e42cd5b57a": "Previous worktree",
   "68b22e747355ffc4": ["Cloning ", ["name"]],
   "744985ab3a0d1e4e": "Cancel",
+  "1a4072e274ff6fee": "Remaining usage threshold",
+  "d9ef7e8edf54cc46": "Switch at or below this percentage when the provider reports remaining usage.",
+  "a377537c708e3736": "Next account",
+  "944777aafdfc62c1": "Handoff context budget",
+  "2f7a643d34a17f18": "Continue after a usage limit",
+  "3d18b4bedbe302b7": "Show automatic switches in chat",
+  "7718d4741e87a6ba": "Resume at reset if no account is available",
+  "d14107a926b7cc09": "Ask the source model for a summary",
+  "ee6050e3e0b6c909": "Summarizing uses additional quota on the source account.",
+  "a41980a4981ab67f": "Environment default",
+  "1dff1d9231e1f85f": "Configured order",
+  "8d25da3a2b4bf332": "Most remaining usage",
+  "dc397d668cd2af42": "Soonest reset",
+  "1e3f573cd7dfe0e0": [["remaining"], "% remaining"],
+  "c777dcec7fc957e8": [["tokens"], " tokens"],
   "60bbf444f2350154": "Failed to cancel clone",
   "ca12aec1c4a4dc0d": ["Cloned ", ["name"]],
   "a268d27673dea311": "Open project",
@@ -13042,9 +13067,9 @@
   ],
   "e91952ce5869d80c": "now",
   "216ab7514aea1d61": "Start without an agent",
-  "3ea437f214bc0c1d": "Back",
-  "b089e0792d542bed": [
-    "T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the",
+  "bf1685ad21c86b20": "PassToken is an unofficial fork of T3 Code. It is independent of T3 Tools, Inc.",
+  "d4a4d23bad0d0402": [
+    "The app can report pseudonymous usage data. To opt out, see the",
     " ",
     {
       "t": "a",
@@ -13053,6 +13078,7 @@
     },
     "."
   ],
+  "3ea437f214bc0c1d": "Back",
   "b33f35083757b42c": [
     "See the",
     " ",
@@ -13076,8 +13102,8 @@
   "41c978af6006ea19": "More agents in the ACP Registry",
   "2e2db5059c528f47": "Browse",
   "53d6f3510e1d2505": "Bring in your projects",
-  "01c6bbc1f4d6794d": [
-    "T3 Code can read your ",
+  "bf35eaec9cf5d66d": [
+    "The app can read your ",
     {
       "i": 1,
       "v": "v"
@@ -13102,7 +13128,7 @@
     },
     " history"
   ],
-  "0070a15f6b693068": "Use T3 Code on your phone",
+  "fb9182f48f675d76": "Use the upstream T3 Code mobile app",
   "37c66042ce1906da": "Scan with your phone to get the app.",
   "1b4364ef89b07f35": "Could not check T3 Connect.",
   "7b10d40dd15938e5": "Your phone can reach this computer. Sign in to the app with the same account.",
@@ -16030,7 +16056,7 @@
     ["path"],
     " runs first in a new terminal. Remove it to use T3 Code's."
   ],
-  "003d296d65c98d09": "Run T3 Code's CLI as `t3` from any terminal.",
+  "482012344363b487": ["Run the app's CLI as ", ["command"], " from any terminal."],
   "497204e7b2dfae2d": ["Installed at ", ["path"], ". Open a new terminal to use it."],
   "08a21c563e58a6e1": [
     "Installed at ",
@@ -16040,10 +16066,12 @@
     ". Open a new terminal to use it."
   ],
   "0f4950bf5da43e32": ["Installed at ", ["path"], ", which is not on your PATH yet."],
-  "06d1d1d6663b2bf2": [
+  "180cde26bbd26b56": [
     "Installed at ",
     ["path"],
-    ", which is not on your PATH yet. Add its folder to your PATH to run `t3`."
+    ", which is not on your PATH yet. Add its folder to your PATH to run ",
+    ["command"],
+    "."
   ],
   "9fcba6ab75be131d": "Remove",
   "5a7141d30e272792": "Install",
@@ -17623,6 +17651,9 @@
   "dfabc4c20ab78d41": "No licenses match that search.",
   "a6f0345697704afa": "Loading open-source notices…",
   "b52370a0dcac31a2": "Replay panel animation preview",
+  "f19424feb82adea3": ["Move ", ["account"], " up"],
+  "03e3e87066d83f04": ["Move ", ["account"], " down"],
+  "fa5b9a081dbb30b1": ["Remove ", ["account"]],
   "1ecf552066a9867c": ["Send ", ["signal"]],
   "7048eb1a797cac72": [
     "Send ",
@@ -19018,6 +19049,7 @@
   "a468efeb1dea3419": "Inspect processes, resource use, and logs on this environment.",
   "87cd79254ab0a7e9": "Inspect processes, resource use, and logs on one environment at a time.",
   "191fbce0f977ee6b": "App",
+  "18858dcf5b0dfe1f": "PassToken is an unofficial fork of T3 Code. It is independent of T3 Tools, Inc.",
   "479399190a553894": "Organization",
   "515276a96c03e6f4": [
     "This environment is managed by ",
@@ -19534,6 +19566,7 @@
   "1da5390b7fc0b145": "Decrease",
   "a9d12fc831bed0a8": "Amount",
   "fb81ab8ccef840ae": "Increase",
+  "795f6b613f378165": "Remove",
   "dfaf91038762f8cb": "Unit",
   "61c679fe5bf0e3ee": "Add option",
   "deba65f5e2f62288": [
@@ -20900,6 +20933,7 @@
   "cb8537abe04821da": "name icon emoji image checkout remove delete",
   "6a8eb002d70c2a5f": "Default model",
   "467875da50db85b7": "new thread project provider reasoning effort",
+  "674e34b41d32747f": "automatic provider account switching usage limits",
   "7faaa0f1c83fec5b": "fallback agent provider out of usage new threads",
   "6d8e3d01a4c7a48f": "new thread default runtime mode supervised approvals auto accept edits full access",
   "07b88f0e514ec75b": "Color scheme",
@@ -21149,7 +21183,7 @@
   "5d79960ab601b701": "Choose shortcut",
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
-  "18600b36873c0a35": "T3 Code home",
+  "e38b61ce847fe4e8": "PassToken home",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

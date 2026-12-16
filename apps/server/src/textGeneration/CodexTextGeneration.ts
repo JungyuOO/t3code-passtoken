@@ -76,6 +76,7 @@ const CODEX_THREAD_SOURCE = {
   generatePrContent: "pr_content",
   generateBranchName: "branch_name",
   generateReviewGuide: "review_guide",
+  generateHandoffSummary: "handoff_summary",
   generateTranscriptionPostProcessing: "transcription_post_processing",
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
@@ -385,6 +386,16 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "features.hooks=false",
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
+          ...(operation === "generateHandoffSummary"
+            ? [
+                "--config",
+                "features.shell_tool=false",
+                "--config",
+                "features.multi_agent=false",
+                "--config",
+                'web_search="disabled"',
+              ]
+            : []),
           "--output-schema",
           schemaPath,
           "--output-last-message",

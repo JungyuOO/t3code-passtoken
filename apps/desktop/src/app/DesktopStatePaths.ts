@@ -1,3 +1,4 @@
+import { PASS_TOKEN_HOME_DIRECTORY } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 
 export type JoinPath = (first: string, ...segments: string[]) => string;
@@ -14,9 +15,10 @@ export function resolveDesktopBaseDir(input: {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly t3Home: Option.Option<string>;
+  readonly isDevelopment: boolean;
 }): string {
   return Option.getOrElse(normalizeConfiguredBaseDir(input.t3Home), () =>
-    input.joinPath(input.homeDirectory, ".t3"),
+    input.joinPath(input.homeDirectory, input.isDevelopment ? ".t3" : PASS_TOKEN_HOME_DIRECTORY),
   );
 }
 

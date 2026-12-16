@@ -43,6 +43,16 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
   - Pure API-key accounts generally do not report subscription limits.
 - **Mobile widget**: Add the **Subscription usage** widget on iOS or Android to monitor Codex and Claude quotas from your home screen.
 
+## Continue a thread with PassToken
+
+On this fork, open **Settings → Threads → PassToken** with one environment selected. Turn on automatic switching, then add at least two account and model pairs. The selected order is the order PassToken tries by default. Turning the feature off keeps your list and settings for later.
+
+When a listed account reaches the remaining-usage threshold (5% by default), the next eligible turn in that thread uses another listed account. With **Continue after a usage limit** enabled, PassToken can also continue a failed turn after a provider reports a usage limit. If no account is available, **Resume at reset if no account is available** uses the original account when the provider reports a reset time.
+
+Providers vary in what usage they report. Missing or old usage readings show as unknown. An account with unknown usage can be tried after accounts with confirmed room. Separate subscription percentages are relative to each account's own plan.
+
+The thread stays in the same workspace. A provider switch can send selected conversation history and recent work to the account you picked. See [what a handoff includes](./portable-handoffs.md). The optional source-model summary uses extra quota on the current account and can save context in the receiving session. Only add accounts you authorize to receive project history, and check the provider's terms before enabling automatic switching between its subscriptions.
+
 ## Connect a CLIProxyAPI hub
 
 Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Limits** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.

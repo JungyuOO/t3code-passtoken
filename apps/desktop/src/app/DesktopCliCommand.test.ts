@@ -226,6 +226,8 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       const userPath = "C:\\Users\\Me\\npm;%USERPROFILE%\\tools";
       const { registry, spawner } = fakePowerShell(userPath);
       const command = yield* commandIn({ home, platform: "win32" }, spawner);
+      yield* command.installOnFirstLaunch;
+      expect(registry).toMatchObject({ path: userPath, writes: 0 });
 
       registry.failReads = true;
       const error = yield* Effect.flip(command.install);
@@ -235,7 +237,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       registry.failReads = false;
       const launcherDir = DesktopCliShim.launcherPath(
         environmentFor(yield* Path.Path, { home, baseDir: `${home}/.t3`, platform: "win32" }),
-      ).replace(/[\\/]t3\.cmd$/, "");
+      ).replace(/[\\/]passtoken\.cmd$/, "");
       yield* command.install;
       expect(registry.path).toBe(`${userPath};${launcherDir}`);
       yield* command.uninstall;

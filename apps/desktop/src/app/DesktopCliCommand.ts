@@ -88,10 +88,11 @@ export const make = Effect.gen(function* () {
   const windows = environment.platform === "win32";
   const launcher = DesktopCliShim.launcherPath(environment);
   const binDirectory = path.dirname(launcher);
-  const ownedPathMarker = path.join(environment.stateDir, "cli-command-path-entry");
+  const markerPrefix = windows ? "passtoken-cli-command" : "cli-command";
+  const ownedPathMarker = path.join(environment.stateDir, markerPrefix + "-path-entry");
   // Written before PATH changes, so a retry can claim an entry whose record failed.
-  const pendingPathMarker = path.join(environment.stateDir, "cli-command-path-entry-pending");
-  const firstLaunchMarker = path.join(environment.stateDir, "cli-command-first-launch");
+  const pendingPathMarker = path.join(environment.stateDir, markerPrefix + "-path-entry-pending");
+  const firstLaunchMarker = path.join(environment.stateDir, markerPrefix + "-first-launch");
 
   const fail = (message: string) => new DesktopCliCommandError({ message });
   const exists = (target: string) => fs.exists(target).pipe(Effect.orElseSucceed(() => false));
@@ -301,7 +302,7 @@ export const make = Effect.gen(function* () {
       // PATH would split the folder at the `;`, leaving two wrong entries behind.
       if (binDirectory.includes(";")) {
         return yield* fail(
-          `T3 Code cannot put ${binDirectory} on PATH because it has a ";". Run ${launcher} directly.`,
+          `PassToken cannot put ${binDirectory} on PATH because it has a ";". Run ${launcher} directly.`,
         );
       }
       const entries = pathEntries(yield* readUserPath, ";");
@@ -311,7 +312,7 @@ export const make = Effect.gen(function* () {
           .writeFileString(pendingPathMarker, `${binDirectory}\n`)
           .pipe(
             Effect.mapError(() =>
-              fail("Could not record t3 on your PATH, so it was left unchanged."),
+              fail("Could not record PassToken on your PATH, so it was left unchanged."),
             ),
           );
         // PowerShell can fail after setting PATH (e.g. on the change notification), so the pending
@@ -447,7 +448,7 @@ export const make = Effect.gen(function* () {
 
   const installOnFirstLaunch: DesktopCliCommand["Service"]["installOnFirstLaunch"] = Effect.gen(
     function* () {
-      if (!environment.isPackaged || (yield* exists(firstLaunchMarker))) return;
+      if (!environment.isPackaged || windows || (yield* exists(firstLaunchMarker))) return;
       // Mark first so a failed or removed install is never retried behind the user's back.
       yield* fs.writeFileString(firstLaunchMarker, "");
       if (!freshInstall) {

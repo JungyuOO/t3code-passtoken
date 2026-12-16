@@ -6056,6 +6056,16 @@
   "39adbae8d6cc5a6e": ["in ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
   "cae675e4fe1f0bae": ["wird in ", ["duration"], " zurückgesetzt"],
+  "95e4b3be76d51337": "PassToken",
+  "3073715e453792fe": "Automatischen Wechsel aktivieren",
+  "dd986c7bae8c6a9e": "Nur die aufgeführten Konten erhalten Gesprächskontext. Füge mindestens zwei Konten hinzu, um automatisch zu wechseln.",
+  "efac85afd06839a2": "Wähle eine Umgebung aus, um ihre PassToken-Liste zu bearbeiten.",
+  "4c7273eccb1f5909": "Diese Verbindung darf in dieser Umgebung keine Agenten ausführen.",
+  "6f67c980b049c361": "Reihenfolge der Konten und Modelle",
+  "d9a80047d38c8ddb": "Konto und Modell hinzufügen",
+  "3687d39cc6876ee6": "Modell ändern",
+  "3138603aaa1c51ea": "Konto auswählen",
+  "814b0afd11de726d": "Verbleibende Nutzung unbekannt",
   "57b9b005b24f55c5": "Nur Text",
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Frag einfach. @ Dateien, $ Skills, / Befehle",
@@ -7509,6 +7519,21 @@
   "5f1f54e42cd5b57a": "Vorheriger Worktree",
   "68b22e747355ffc4": [["name"], " wird geklont"],
   "744985ab3a0d1e4e": "Abbrechen",
+  "1a4072e274ff6fee": "Schwellenwert für verbleibende Nutzung",
+  "d9ef7e8edf54cc46": "Wenn der Anbieter die verbleibende Nutzung meldet, wird bei diesem Prozentsatz oder darunter gewechselt.",
+  "a377537c708e3736": "Nächstes Konto",
+  "944777aafdfc62c1": "Kontextbudget für die Übergabe",
+  "2f7a643d34a17f18": "Nach Erreichen eines Nutzungslimits fortfahren",
+  "3d18b4bedbe302b7": "Automatische Wechsel im Chat anzeigen",
+  "7718d4741e87a6ba": "Beim Zurücksetzen fortfahren, wenn kein Konto verfügbar ist",
+  "d14107a926b7cc09": "Quellmodell um eine Zusammenfassung bitten",
+  "ee6050e3e0b6c909": "Die Zusammenfassung verbraucht zusätzliches Kontingent des Quellkontos.",
+  "a41980a4981ab67f": "Standard der Umgebung",
+  "1dff1d9231e1f85f": "Festgelegte Reihenfolge",
+  "8d25da3a2b4bf332": "Höchstes Restkontingent",
+  "dc397d668cd2af42": "Frühestes Zurücksetzen",
+  "1e3f573cd7dfe0e0": [["remaining"], " % verbleibend"],
+  "c777dcec7fc957e8": [["tokens"], " Token"],
   "60bbf444f2350154": "Klonen konnte nicht abgebrochen werden",
   "ca12aec1c4a4dc0d": [["name"], " geklont"],
   "a268d27673dea311": "Projekt öffnen",
@@ -13403,17 +13428,14 @@
   ],
   "e91952ce5869d80c": "jetzt",
   "216ab7514aea1d61": "Ohne Agenten starten",
-  "3ea437f214bc0c1d": "Zurück",
-  "b089e0792d542bed": [
-    "T3 Code erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",
+  "bf1685ad21c86b20": "PassToken ist ein inoffizieller Fork von T3 Code. Das Projekt ist unabhängig von T3 Tools, Inc.",
+  "d4a4d23bad0d0402": [
+    "Die App kann pseudonyme Nutzungsdaten melden. Hinweise zum Deaktivieren findest du in der",
     " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Datenschutzerklärung"
-    },
+    { "t": "a", "i": 1, "c": "Datenschutzerklärung" },
     "."
   ],
+  "3ea437f214bc0c1d": "Zurück",
   "b33f35083757b42c": [
     "Siehe",
     " ",
@@ -13436,12 +13458,9 @@
   "41c978af6006ea19": "Weitere Agenten in der ACP Registry",
   "2e2db5059c528f47": "Durchsuchen",
   "53d6f3510e1d2505": "Bring deine Projekte mit",
-  "01c6bbc1f4d6794d": [
-    "T3 Code kann deinen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+  "bf35eaec9cf5d66d": [
+    "PassToken kann deinen ",
+    { "i": 1, "v": "v" },
     " Sitzungsverlauf lesen, um die Ordner zu finden, in denen du gearbeitet hast, und ihre Git-Remotes."
   ],
   "f38cfff76578bff1": "Meine Projekte finden",
@@ -13462,7 +13481,7 @@
     },
     "-Verlauf"
   ],
-  "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
+  "fb9182f48f675d76": "Die ursprüngliche T3 Code-App für Mobilgeräte verwenden",
   "37c66042ce1906da": "Scanne mit deinem Smartphone, um die App zu holen.",
   "1b4364ef89b07f35": "T3 Connect konnte nicht geprüft werden.",
   "7b10d40dd15938e5": "Dein Smartphone kann diesen Computer erreichen. Melde dich in der App mit demselben Konto an.",
@@ -16300,7 +16319,7 @@
     ["path"],
     " wird in einem neuen Terminal zuerst ausgeführt. Entferne es, um das von T3 Code zu verwenden."
   ],
-  "003d296d65c98d09": "Die CLI von T3 Code als `t3` in jedem Terminal ausführen.",
+  "482012344363b487": ["Starte die CLI der App in jedem Terminal mit ", ["command"], "."],
   "497204e7b2dfae2d": [
     "Installiert unter ",
     ["path"],
@@ -16314,10 +16333,12 @@
     " zu PATH hinzugefügt. Öffne ein neues Terminal, um es zu verwenden."
   ],
   "0f4950bf5da43e32": ["Installiert unter ", ["path"], ", das noch nicht in deinem PATH ist."],
-  "06d1d1d6663b2bf2": [
+  "180cde26bbd26b56": [
     "Installiert unter ",
     ["path"],
-    ", das noch nicht in deinem PATH ist. Füge den Ordner zu deinem PATH hinzu, um `t3` auszuführen."
+    ", das noch nicht in deinem PATH ist. Füge den Ordner zu deinem PATH hinzu, um ",
+    ["command"],
+    " auszuführen."
   ],
   "9fcba6ab75be131d": "Entfernen",
   "5a7141d30e272792": "Installieren",
@@ -17922,6 +17943,9 @@
   "dfabc4c20ab78d41": "Keine Lizenzen entsprechen dieser Suche.",
   "a6f0345697704afa": "Open-Source-Hinweise werden geladen…",
   "b52370a0dcac31a2": "Vorschau der Panel-Animation erneut abspielen",
+  "f19424feb82adea3": [["account"], " nach oben verschieben"],
+  "03e3e87066d83f04": [["account"], " nach unten verschieben"],
+  "fa5b9a081dbb30b1": [["account"], " entfernen"],
   "1ecf552066a9867c": [["signal"], " senden"],
   "7048eb1a797cac72": [
     {
@@ -19307,6 +19331,7 @@
   "a468efeb1dea3419": "Prozesse, Ressourcennutzung und Logs in dieser Umgebung untersuchen.",
   "87cd79254ab0a7e9": "Prozesse, Ressourcennutzung und Logs jeweils einer Umgebung untersuchen.",
   "191fbce0f977ee6b": "App",
+  "18858dcf5b0dfe1f": "PassToken ist ein inoffizieller Fork von T3 Code. Das Projekt ist unabhängig von T3 Tools, Inc.",
   "479399190a553894": "Organisation",
   "515276a96c03e6f4": [
     "Diese Umgebung wird von ",
@@ -19827,6 +19852,7 @@
   "1da5390b7fc0b145": "Verringern",
   "a9d12fc831bed0a8": "Menge",
   "fb81ab8ccef840ae": "Erhöhen",
+  "795f6b613f378165": "Entfernen",
   "dfaf91038762f8cb": "Einheit",
   "61c679fe5bf0e3ee": "Option hinzufügen",
   "deba65f5e2f62288": [
@@ -21238,6 +21264,7 @@
   "cb8537abe04821da": "name symbol emoji bild checkout entfernen löschen",
   "6a8eb002d70c2a5f": "Standardmodell",
   "467875da50db85b7": "neuer thread projekt anbieter reasoning aufwand",
+  "674e34b41d32747f": "automatischer Anbieter Kontowechsel Nutzungslimits",
   "7faaa0f1c83fec5b": "ausweich agent anbieter nutzung aufgebraucht neue threads",
   "6d8e3d01a4c7a48f": "neuer thread standard laufzeitmodus beaufsichtigt genehmigungen änderungen automatisch annehmen vollzugriff",
   "07b88f0e514ec75b": "Farbschema",
@@ -21501,7 +21528,7 @@
   "5d79960ab601b701": "Tastenkürzel wählen",
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
-  "18600b36873c0a35": "T3-Code-Startseite",
+  "e38b61ce847fe4e8": "T3-Code-Startseite",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

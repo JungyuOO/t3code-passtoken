@@ -47,6 +47,8 @@ describe("DesktopEnvironment", () => {
         resourcesPath: "/install/resources",
       });
 
+      assert.equal(environment.appUserModelId, "io.github.jungyuoo.passtoken");
+      assert.equal(environment.baseDir, "/Users/alice/.passtoken");
       assert.equal(environment.appRoot, "/install/resources/app.asar");
       assert.equal(environment.serverRoot, "/install/resources/server.asar");
       assert.equal(
@@ -67,9 +69,11 @@ describe("DesktopEnvironment", () => {
         { VITE_DEV_SERVER_URL: "http://localhost:5173" },
       );
       const production = yield* makeEnvironment();
+      const explicit = yield* makeEnvironment({}, { T3CODE_HOME: "/custom/home" });
 
       assert.equal(development.stateDir, "/Users/alice/.t3/dev");
-      assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
+      assert.equal(production.stateDir, "/Users/alice/.passtoken/userdata");
+      assert.equal(explicit.stateDir, "/custom/home/userdata");
     }),
   );
 });

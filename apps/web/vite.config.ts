@@ -1,4 +1,8 @@
 import * as NodeZlib from "node:zlib";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite's build hook writes the released icon files.
+import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite reports absolute and relative output paths.
+import * as NodePath from "node:path";
 
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -14,6 +18,11 @@ import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
+import { resolveWebIconOverrides } from "../../scripts/lib/brand-assets";
+import {
+  PASS_TOKEN_APP_NAME,
+  PASS_TOKEN_GITHUB_REPOSITORY,
+} from "../../packages/contracts/src/passTokenBrand";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
@@ -49,10 +58,7 @@ const configuredRelayTracingToken = repoEnv.VITE_RELAY_OTLP_TRACES_TOKEN?.trim()
 const configuredHostedAppChannel = process.env.VITE_HOSTED_APP_CHANNEL?.trim() || "";
 const configuredReleaseChannel =
   process.env.T3CODE_BUILT_DEV === "1" ? "dev" : process.env.VITE_RELEASE_CHANNEL?.trim() || "";
-const configuredDesktopUpdateRepository =
-  process.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() ||
-  process.env.GITHUB_REPOSITORY?.trim() ||
-  "";
+const configuredDesktopUpdateRepository = PASS_TOKEN_GITHUB_REPOSITORY;
 const configuredHostedAppUrl = (() => {
   const explicitHostedAppUrl = process.env.VITE_HOSTED_APP_URL?.trim();
   if (explicitHostedAppUrl) {
@@ -382,8 +388,32 @@ function bootstrapTitlePlugin(): Plugin {
         hostedAppChannel: configuredHostedAppChannel,
         development,
       });
-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
+      const title = formatAppDisplayName({ baseName: PASS_TOKEN_APP_NAME, stageLabel });
       return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+    },
+  };
+}
+
+function passTokenWebIcons(): Plugin {
+  let root = "";
+  let outDir = "";
+  return {
+    name: "passtoken:web-icons",
+    apply: "build",
+    configResolved(config) {
+      root = config.root;
+      outDir = config.build.outDir;
+    },
+    async writeBundle() {
+      const destination = NodePath.resolve(root, outDir);
+      await Promise.all(
+        resolveWebIconOverrides("passtoken", destination).map((icon) =>
+          NodeFSP.copyFile(
+            new URL("../../" + icon.sourceRelativePath, import.meta.url),
+            icon.targetRelativePath,
+          ),
+        ),
+      );
     },
   };
 }
@@ -410,6 +440,7 @@ export default defineConfig(({ command, mode }) => {
     assetsInclude: ["**/*.wasm"],
     plugins: [
       bootstrapTitlePlugin(),
+      passTokenWebIcons(),
       devCompressionPlugin(),
       desktopFrontendPlugin(),
       chunkCycleGuardPlugin(),

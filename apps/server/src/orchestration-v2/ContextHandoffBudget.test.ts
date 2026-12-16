@@ -466,6 +466,41 @@ describe("handoff budget", () => {
 });
 
 describe("handoff delivery", () => {
+  it.effect(
+    "sends a source summary and keeps the latest verbatim request plus recovery references",
+    () =>
+      Effect.gen(function* () {
+        const latestRequest = message(
+          "item:last-request",
+          "user",
+          "Keep the public API unchanged.",
+        );
+        const older = message("item:previous", "assistant", "Earlier raw logs.".repeat(20));
+        const summary = "Prepared the API fix. Tests are pending.";
+        let durable: OrchestrationV2ContextHandoff = {
+          ...handoff,
+          history: { ...handoff.history!, messages: [older, latestRequest], summary },
+        };
+        const delivered = yield* deliverContextHandoffs({
+          handoffs: [durable],
+          providerThread,
+          budget: 12_000,
+          alreadyDeliveredItemIds: new Set(),
+          persist: (value) =>
+            Effect.sync(() => {
+              durable = value;
+            }),
+        });
+        assert.include(delivered.context, summary);
+        assert.include(delivered.context, latestRequest.text);
+        assert.notInclude(delivered.context, older.text);
+        assert.include(delivered.context, "t3_thread_read");
+        yield* delivered.delivered;
+        assert.include(durable.delivery?.omittedItemIds ?? [], older.itemId);
+        assert.equal(decodeHandoff(durable).history?.summary, summary);
+      }),
+  );
+
   it.effect.each([{ native: true, label: "injected" }])(
     "records omitted recovery coverage separately from $label text",
     ({ native }) =>

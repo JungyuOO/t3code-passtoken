@@ -757,6 +757,12 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     runtime.kind === "executable"
       ? [runtime.entryPath]
       : [runtime.nodePath, runtime.linuxEntryPath];
+  const homeArgs =
+    preflight.t3Home !== null
+      ? [`T3CODE_HOME=${preflight.t3Home}`]
+      : environment.isPackaged && !environment.isDevelopment
+        ? ["sh", "-c", 'T3CODE_HOME="${HOME:?}/.passtoken" exec "$@"', "passtoken"]
+        : [];
 
   return {
     ...baseConfig,
@@ -768,7 +774,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
       "--exec",
       "env",
       `PATH=${launchPath}`,
-      ...(preflight.t3Home === null ? [] : [`T3CODE_HOME=${preflight.t3Home}`]),
+      ...homeArgs,
       ...command,
       "--bootstrap-fd",
       "0",

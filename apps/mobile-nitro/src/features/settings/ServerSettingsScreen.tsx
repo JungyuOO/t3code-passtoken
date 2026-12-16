@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   T3_TOOLS_TITLE,
   alwaysAllowedCount,
@@ -8,6 +9,7 @@ import {
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthSettingsWriteScope,
+  AuthOrchestrationOperateScope,
   codexMcpToolApprovalKey,
   BranchNamingMode,
   DEFAULT_SERVER_SETTINGS,
@@ -32,6 +34,7 @@ import { Text, TextInput, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { ServerSettingsPage, SettingsRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import { readEnvironmentScope, serverEnvironment } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
@@ -56,6 +59,7 @@ import {
   type ScopedMobileSettingsTarget,
   uniformMobileSetting,
 } from "./scopedServerSettings.ts";
+import { PassTokenSettingsRows } from "./PassTokenSettingsRows.tsx";
 import { SourceControlSections } from "./SourceControlScreens.tsx";
 
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
@@ -439,6 +443,7 @@ export function ServerSettingsScreen() {
   const theme = useTheme();
   const m = useMessages();
   const environmentMenu = useSettingsEnvironmentMenu();
+  const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsScopeFilter();
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const projectSelected = selectedProjectKey !== null;
@@ -745,6 +750,23 @@ export function ServerSettingsScreen() {
                   ),
                 )}
               </GroupedSection>
+            ) : null}
+            {!projectSelected && targets.length === 1 ? (
+              <PassTokenSettingsRows
+                key={reference.environment.environmentId}
+                environmentId={reference.environment.environmentId}
+                settings={reference.settings.passToken}
+                providers={providersByEnvironment.get(reference.environment.environmentId) ?? []}
+                runtimeMode={reference.settings.defaultRuntimeMode}
+                disabled={
+                  disabledFor("passToken") ||
+                  !readEnvironmentScope(
+                    reference.environment.environmentId,
+                    AuthOrchestrationOperateScope,
+                  )
+                }
+                onChange={(passToken) => write({ passToken })}
+              />
             ) : null}
             {autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Auto-settle"))}>

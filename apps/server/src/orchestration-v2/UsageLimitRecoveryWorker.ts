@@ -30,7 +30,20 @@ const makeSweep = Effect.gen(function* () {
   const due = DueHint.make();
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-      affectsLimitRecovery(event) ? due.invalidate : Effect.void,
+      Effect.gen(function* () {
+        if (event.type === "run.updated" && event.payload.status === "failed") {
+          yield* orchestrator.recoverPassTokenRun(event.threadId, event.payload.id).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("orchestration-v2.pass-token.recovery-failed", {
+                threadId: event.threadId,
+                runId: event.payload.id,
+                cause,
+              }),
+            ),
+          );
+        }
+        if (affectsLimitRecovery(event)) yield* due.invalidate;
+      }),
     ),
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
@@ -57,6 +70,10 @@ const makeSweep = Effect.gen(function* () {
       acted = true;
       yield* Effect.gen(function* () {
         if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
+          if (preferences.passToken.enabled) {
+            if (yield* orchestrator.recoverPassTokenRun(thread.id, command.limitRecovery.runId))
+              return;
+          }
           yield* orchestrator.autoArmLimitRecovery({
             commandId: command.commandId,
             threadId: command.threadId,

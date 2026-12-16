@@ -1,4 +1,13 @@
 export const BRAND_ASSET_PATHS = {
+  passTokenMarkSvg: "assets/passtoken/mark.svg",
+  passTokenWindowsIconIco: "assets/passtoken/windows.ico",
+  passTokenWebFaviconIco: "assets/passtoken/favicon.ico",
+  passTokenWebFavicon16Png: "assets/passtoken/favicon-16x16.png",
+  passTokenWebFavicon32Png: "assets/passtoken/favicon-32x32.png",
+  passTokenWebAppleTouchIconPng: "assets/passtoken/apple-touch-icon.png",
+  passTokenWebIcon192Png: "assets/passtoken/icon-192x192.png",
+  passTokenWebIcon512Png: "assets/passtoken/icon-512x512.png",
+
   developmentIconComposerProject: "assets/dev/app-icon.icon",
   developmentIosIconPng: "assets/dev/blueprint-ios-1024.png",
   developmentUniversalIconPng: "assets/dev/blueprint-universal-1024.png",
@@ -37,7 +46,7 @@ export const BRAND_ASSET_PATHS = {
   developmentWebIcon512Png: "assets/dev/blueprint-web-icon-512x512.png",
 } as const;
 
-export type WebAssetBrand = "development" | "nightly" | "production";
+export type WebAssetBrand = "development" | "nightly" | "production" | "passtoken";
 
 export const WEB_ASSET_CHANNELS = ["latest", "nightly"] as const;
 
@@ -62,6 +71,14 @@ const WEB_ICON_TARGET_FILENAMES = {
 } as const;
 
 const WEB_ICON_SOURCE_PATHS_BY_BRAND = {
+  passtoken: {
+    faviconIco: BRAND_ASSET_PATHS.passTokenWebFaviconIco,
+    favicon16Png: BRAND_ASSET_PATHS.passTokenWebFavicon16Png,
+    favicon32Png: BRAND_ASSET_PATHS.passTokenWebFavicon32Png,
+    appleTouchIconPng: BRAND_ASSET_PATHS.passTokenWebAppleTouchIconPng,
+    icon192Png: BRAND_ASSET_PATHS.passTokenWebIcon192Png,
+    icon512Png: BRAND_ASSET_PATHS.passTokenWebIcon512Png,
+  },
   development: {
     faviconIco: BRAND_ASSET_PATHS.developmentWebFaviconIco,
     favicon16Png: BRAND_ASSET_PATHS.developmentWebFavicon16Png,

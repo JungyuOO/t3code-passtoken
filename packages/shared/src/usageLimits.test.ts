@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -10,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
+  choosePassTokenModel,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
@@ -19,6 +21,7 @@ import {
   elapsedShare,
   exhaustedUsageWindow,
   paceOf,
+  passTokenModelQuota,
   paceRemainingPercent,
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
@@ -52,6 +55,141 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
     ...overrides,
   };
 }
+
+describe("PassToken model selection", () => {
+  const current = { instanceId: ProviderInstanceId.make("codex"), model: "codex-model" };
+  const claude = { instanceId: ProviderInstanceId.make("claudeAccount"), model: "claude-model" };
+  const openCode = {
+    instanceId: ProviderInstanceId.make("openCodeAccount"),
+    model: "opencode/model",
+  };
+  const projectId = ProjectId.make("pass-token-project");
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    passToken: {
+      ...DEFAULT_SERVER_SETTINGS.passToken,
+      enabled: true,
+      models: [current, claude, openCode],
+    },
+    providerInstances: {
+      [claude.instanceId]: { driver: ProviderDriverKind.make("claudeAgent"), config: {} },
+      [openCode.instanceId]: {
+        driver: ProviderDriverKind.make("opencode"),
+        enabled: true,
+        config: {},
+      },
+    },
+  };
+  const usage = (usedPercent: number, resetsAt: string = window.resetsAt) => ({
+    checkedAt: "2026-09-03T12:00:00.000Z",
+    windows: [{ ...window, usedPercent, resetsAt }],
+  });
+  const active = provider({ usageLimits: usage(95) });
+  const claudeProvider = provider({
+    instanceId: claude.instanceId,
+    driver: ProviderDriverKind.make("claudeAgent"),
+    usageLimits: usage(60, "2026-09-03T13:00:00.000Z"),
+  });
+  const openCodeProvider = provider({
+    instanceId: openCode.instanceId,
+    driver: ProviderDriverKind.make("opencode"),
+    usageLimits: usage(20),
+  });
+  const input = {
+    current,
+    settings,
+    providers: [active, claudeProvider, openCodeProvider],
+    projectId,
+    now,
+  };
+
+  it.each([
+    ["priority", claude],
+    ["remaining", openCode],
+    ["reset", claude],
+  ] as const)("picks a target using the %s strategy", (strategy, expected) => {
+    expect(
+      choosePassTokenModel({
+        ...input,
+        settings: { ...settings, passToken: { ...settings.passToken, strategy } },
+      }),
+    ).toEqual(expected);
+  });
+
+  it("stays idle for opt-out or an unlisted source, even on a hard limit", () => {
+    expect(
+      choosePassTokenModel({ ...input, force: true, settings: DEFAULT_SERVER_SETTINGS }),
+    ).toBeNull();
+    expect(
+      choosePassTokenModel({ ...input, force: true, current: { ...current, model: "unlisted" } }),
+    ).toBeNull();
+  });
+
+  it("requires a fresh limit to switch proactively and accepts an unknown allowed target on failure", () => {
+    const providers = [
+      { ...active, usageLimits: { ...usage(100), checkedAt: "2026-09-03T11:00:00.000Z" } },
+      { ...claudeProvider, usageLimits: usage(100) },
+      provider({ instanceId: openCode.instanceId, driver: openCodeProvider.driver }),
+    ];
+    expect(choosePassTokenModel({ ...input, providers })).toBeNull();
+    expect(choosePassTokenModel({ ...input, providers, force: true })).toEqual(openCode);
+  });
+
+  it("skips prior attempts, shared credentials and project-disabled targets", () => {
+    expect(
+      choosePassTokenModel({ ...input, excludedInstanceIds: new Set([claude.instanceId]) }),
+    ).toEqual(openCode);
+    const fingerprint = "one-subscription";
+    expect(
+      choosePassTokenModel({
+        ...input,
+        providers: [
+          { ...active, usageLimits: { ...usage(95), credentialFingerprint: fingerprint } },
+          { ...claudeProvider, usageLimits: { ...usage(50), credentialFingerprint: fingerprint } },
+          openCodeProvider,
+        ],
+      }),
+    ).toEqual(openCode);
+    expect(
+      choosePassTokenModel({
+        ...input,
+        settings: {
+          ...settings,
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [claude.instanceId]: { enabled: false } } },
+          },
+        },
+      }),
+    ).toEqual(openCode);
+  });
+
+  it("recognizes aliases, excludes expired windows and reads the limiting applicable window", () => {
+    const target = provider({
+      driver: openCodeProvider.driver,
+      models: [
+        {
+          slug: "opencode/model",
+          name: "A model",
+          aliases: ["some-alias"],
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+      usageLimits: {
+        ...usage(0),
+        windows: [
+          { ...window, id: "expired", resetsAt: "2026-09-03T11:00:00.000Z", usedPercent: 100 },
+          { ...window, id: "go_weekly", usedPercent: 100 },
+          { ...window, id: "applicable", modelIds: ["opencode/model"], usedPercent: 96 },
+        ],
+      },
+    });
+    expect(passTokenModelQuota(target, "some-alias", now)).toEqual({
+      remainingPercent: 4,
+      resetsAt: window.resetsAt,
+    });
+  });
+});
 
 describe("new thread model fallback", () => {
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };

@@ -365,6 +365,50 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect(
+    "uses the fork's identity and updater feed on Windows, with updates disabled in previews",
+    () =>
+      Effect.gen(function* () {
+        const release = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "0.1.17",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        const preview = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "0.1.17-pr.1.0",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.equal(release.appId, "io.github.jungyuoo.passtoken");
+        assert.equal(release.productName, "PassToken");
+        assert.equal(preview.productName, "PassToken");
+        assert.equal(release.artifactName, "PassToken-${version}-${arch}.${ext}");
+        assert.deepEqual(release.publish, [
+          {
+            provider: "github",
+            owner: "JungyuOO",
+            repo: "t3code-passtoken",
+            releaseType: "release",
+          },
+        ]);
+        assert.isNull(preview.publish);
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+          ),
+        ),
+      ),
+  );
+
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>

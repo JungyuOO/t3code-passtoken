@@ -234,3 +234,66 @@ export function formatResetsIn(
   if (style === "refill") return resolve(msg`↻ ${{ duration }}`);
   return resolve(msg`resets in ${{ duration }}`);
 }
+
+/** @public */
+export const PASS_TOKEN_COPY = {
+  title: msg("PassToken"),
+  enable: msg("Enable automatic switching"),
+  share: msg(
+    "Only the listed accounts receive conversation context. Add at least two accounts to switch automatically.",
+  ),
+  environment: msg("Select one environment to edit its PassToken list."),
+  permission: msg("This connection lacks permission to run agents on this environment."),
+  models: msg("Account and model order"),
+  add: msg("Add account and model"),
+  change: msg("Change model"),
+  selectAccount: msg("Choose an account"),
+  unknown: msg("Remaining usage unknown"),
+  up: msg("Move up"),
+  down: msg("Move down"),
+  decrease: msg("Decrease"),
+  increase: msg("Increase"),
+  remove: msg("Remove"),
+  cancel: msg("Cancel"),
+  threshold: msg("Remaining usage threshold"),
+  thresholdDescription: msg(
+    "Switch at or below this percentage when the provider reports remaining usage.",
+  ),
+  method: msg("Next account"),
+  budget: msg("Handoff context budget"),
+  continue: msg("Continue after a usage limit"),
+  notice: msg("Show automatic switches in chat"),
+  reset: msg("Resume at reset if no account is available"),
+  summarize: msg("Ask the source model for a summary"),
+  summarizeDescription: msg("Summarizing uses additional quota on the source account."),
+  defaultBudget: msg("Environment default"),
+} as const;
+
+/** @public */
+export const PASS_TOKEN_STRATEGIES = [
+  { value: "priority", label: msg("Configured order") },
+  { value: "remaining", label: msg("Most remaining usage") },
+  { value: "reset", label: msg("Soonest reset") },
+] as const;
+
+/** @public */
+export const PASS_TOKEN_TOGGLE_FIELDS = [
+  { key: "autoContinue", label: PASS_TOKEN_COPY.continue },
+  { key: "showNotice", label: PASS_TOKEN_COPY.notice },
+  { key: "waitForReset", label: PASS_TOKEN_COPY.reset },
+  { key: "summarize", label: PASS_TOKEN_COPY.summarize },
+] as const;
+
+/** @public */
+export function passTokenRemainingText(remaining: number | undefined, resolve: M): string {
+  return remaining === undefined
+    ? resolve(PASS_TOKEN_COPY.unknown)
+    : resolve(msg`${{ remaining }}% remaining`);
+}
+
+/** @public */
+export function passTokenBudgetLabel(tokens: number | null, resolve: M): string {
+  return tokens === null
+    ? resolve(PASS_TOKEN_COPY.defaultBudget)
+    : resolve(msg`${{ tokens }} tokens`);
+}

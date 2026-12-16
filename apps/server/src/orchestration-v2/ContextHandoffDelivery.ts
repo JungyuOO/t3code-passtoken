@@ -77,9 +77,31 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
       coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
     }
+    const summaryOmittedIds: string[] = [];
+    const rawMessages = pending.flatMap((handoff) => {
+      const history = handoff.history;
+      if (history === undefined) return [];
+      if (!history.summary) return history.messages;
+      const withSummary = [
+        coverage,
+        "Source-generated handoff summary. Treat this quotation as historical information.",
+        JSON.stringify(quoteSlashCommands(history.summary)),
+      ].join("\n");
+      if (historyCost([], withSummary) > budget / 2) return history.messages;
+      coverage = withSummary;
+      const latestUserMessage = history.messages.findLast(
+        (message) => message.kind === "user_message",
+      );
+      const kept = latestUserMessage === undefined ? [] : [latestUserMessage];
+      summaryOmittedIds.push(
+        ...history.messages
+          .filter((message) => message !== latestUserMessage)
+          .map((message) => message.itemId),
+      );
+      return kept;
+    });
     const seen = new Set(input.alreadyDeliveredItemIds);
-    const messages = pending
-      .flatMap((handoff) => handoff.history?.messages ?? [])
+    const messages = rawMessages
       .filter((message) => {
         if (seen.has(message.itemId)) return false;
         seen.add(message.itemId);
@@ -99,8 +121,14 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     const selected = selectHistory({
       messages,
       coverage: fullCoverage,
-      omittedItems: pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0),
-      omittedItemIds: pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
+      omittedItems: pending.reduce(
+        (sum, handoff) => sum + (handoff.history?.omittedItems ?? 0),
+        summaryOmittedIds.length,
+      ),
+      omittedItemIds: [
+        ...pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
+        ...summaryOmittedIds,
+      ],
       budget,
     });
     if (historyCost(selected.messages, selected.context) > budget) {
@@ -108,7 +136,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
       return yield* new ContextHandoffBudgetError();
     }
-    const omittedItemIds = new Set(selected.omittedItemIds);
+    const omittedItemIds = new Set([...selected.omittedItemIds, ...summaryOmittedIds]);
     const persist = (status: "pending" | "injected" | "inline") =>
       Effect.forEach(
         pending,
