@@ -439,6 +439,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
 
   const handleNavigation = (navigation: TimelineNavigation) => {
     cancelBoundaryScroll();
+    if (readFollow().mode === "released") {
+      const scroll = visitScrollRef.current;
+      if (
+        scroll?.visit !== visit ||
+        (scroll.positionedAnchor === null &&
+          scroll.settledAnchor === null &&
+          scroll.releaseAnchorScrollHold === null &&
+          scroll.pendingAnchorScrollRestore === null &&
+          scroll.anchorScrollRestoreFrame === null)
+      )
+        return;
+    }
     const awayFromEnd = () => resolveTimelineIsAtEnd(legendListRef.current?.getState()) === false;
     const releases = navigationReleasesFollow(navigation, {
       contentScrollsUp: timelineRealContentOverflowsViewport,

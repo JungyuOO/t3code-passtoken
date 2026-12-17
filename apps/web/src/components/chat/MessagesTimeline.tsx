@@ -167,6 +167,7 @@ import {
   attachTimelineViewport,
   nextListOpening,
   type TimelineListOpening,
+  type TimelineNavigation,
   type TimelineViewport,
 } from "./timelineViewport";
 import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
@@ -995,11 +996,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   ];
   // Screen readers can only reach headings in the DOM. Keeping the first and
   // last messages mounted lets heading navigation wrap to either end.
-  const firstMessageRow = rows.find(isMessageRow);
-  const lastMessageRow = rows.findLast(isMessageRow);
+  const firstMessageRowId = rows.find(isMessageRow)?.id;
+  const lastMessageRowId = rows.findLast(isMessageRow)?.id;
   const alwaysRenderKeys = [
-    ...(firstMessageRow ? [firstMessageRow.id] : []),
-    ...(lastMessageRow && lastMessageRow !== firstMessageRow ? [lastMessageRow.id] : []),
+    ...(firstMessageRowId === undefined ? [] : [firstMessageRowId]),
+    ...(lastMessageRowId === undefined || lastMessageRowId === firstMessageRowId
+      ? []
+      : [lastMessageRowId]),
     ...(citationAlwaysRender?.keys ?? []),
     ...(fullscreenAppRowId === null ? [] : [fullscreenAppRowId]),
     ...new Set(
@@ -1269,6 +1272,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   };
   const dispatchHistoryAutoLoadStable = useStableCallback(dispatchHistoryAutoLoad);
+  const handleHistoryNavigation = useStableCallback(
+    (navigation: TimelineNavigation, scrollNode: HTMLElement | null) => {
+      if (
+        (navigation.source !== "wheel" && navigation.source !== "key") ||
+        navigation.direction !== "up" ||
+        (historyControls === undefined && historyAutoLoadRef.current.phase === "idle")
+      )
+        return;
+      if (scrollNode && scrollNode.scrollTop <= 1) dispatchHistoryAutoLoad("intent-up");
+    },
+  );
 
   const handleScroll = () => {
     if (restoringThreadPosition) return;
@@ -1661,16 +1675,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const stopPreservingReadingPosition = scrollNode
       ? preserveReadingPosition(scrollNode, shouldPreserveReadingPosition)
       : undefined;
-    const stopListeningToViewportNavigation = viewport?.subscribe((navigation) => {
-      if (
-        (navigation.source === "wheel" || navigation.source === "key") &&
-        navigation.direction === "up" &&
-        scrollNode &&
-        scrollNode.scrollTop <= 1
-      ) {
-        dispatchHistoryAutoLoadStable("intent-up");
-      }
-    });
+    const stopListeningToViewportNavigation = viewport?.subscribe((navigation) =>
+      handleHistoryNavigation(navigation, scrollNode),
+    );
     const detachViewport = viewport ? onViewportAttach?.(viewport) : undefined;
     const stopRememberingRelease = viewport?.onFollowReleased(rememberReleasedPosition);
     let contentSizeFrame: number | null = null;
@@ -1817,7 +1824,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
       >
         <div
-          ref={observeLaneWidth}
+          // All lanes share their width. The first message's heading pin keeps its observer mounted.
+          ref={
+            firstMessageRowId === undefined || item.id === firstMessageRowId
+              ? observeLaneWidth
+              : undefined
+          }
           // An HTML preview can run wider than this lane, which stays the chat column's width.
           className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
           data-timeline-root="true"
@@ -1962,7 +1974,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               showsHorizontalScrollIndicator={false}
               className={cn(
                 "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-                topFadeEnabled && "topbar-scroll-fade",
+                topFadeEnabled && "isolate",
                 // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
                 restoringThreadPosition &&
                   anchorLastUserMessage &&
@@ -1973,6 +1985,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
+            {topFadeEnabled ? (
+              <div
+                aria-hidden="true"
+                className="messages-timeline-top-fade pointer-events-none absolute top-0 right-(--app-scrollbar-width) left-0 h-[calc(var(--workspace-titlebar-scroll-fade-height)+1px)] select-none"
+              />
+            ) : null}
             <TimelineMinimap
               ref={minimapRef}
               items={minimapItems}

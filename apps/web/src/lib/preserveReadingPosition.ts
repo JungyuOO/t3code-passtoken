@@ -1,5 +1,7 @@
 import { observeResize } from "./observeResize";
 
+const SCROLL_INTENT_MS = 100;
+
 function nodeEdgeRect(node: Node, scroller: HTMLElement, atEnd: boolean): DOMRect | null {
   if (node instanceof Element) return node !== scroller ? node.getBoundingClientRect() : null;
   if (!(node instanceof Text) || node.data.length === 0) return null;
@@ -39,12 +41,18 @@ export function preserveReadingPosition(
   let width: number | null = null;
   let anchor: { range: Range; top: number; container: Node } | null = null;
   let frame: number | null = null;
+  let scrollIntentAt: number | null = null;
 
+  const canCapture = () => {
+    if (enabled()) return true;
+    anchor = null;
+    return false;
+  };
   const captureAtWidth = (currentWidth: number) => {
     width ??= currentWidth;
     if (currentWidth !== width) return;
     anchor = null;
-    if (!enabled() || scroller.scrollTop === 0) return;
+    if (scroller.scrollTop === 0) return;
     const box = scroller.getBoundingClientRect();
     const selection =
       scroller.isContentEditable && document.activeElement === scroller
@@ -83,13 +91,28 @@ export function preserveReadingPosition(
       }
     }
   };
-  const capture = () => {
-    if (frame === null) captureAtWidth(scroller.clientWidth);
+  const capture = (event?: Event) => {
+    const sinceIntent =
+      event?.type === "scroll" && scrollIntentAt !== null
+        ? event.timeStamp - scrollIntentAt
+        : Infinity;
+    if (event?.type === "scroll") scrollIntentAt = null;
+    if (!canCapture()) return;
+    const userScrolled = sinceIntent >= 0 && sinceIntent <= SCROLL_INTENT_MS;
+    if (frame !== null) {
+      if (!userScrolled) return;
+      cancelAnimationFrame(frame);
+      frame = null;
+    }
+    const currentWidth = scroller.clientWidth;
+    // A scroll may reach us before the observer reports a resize from the same frame.
+    if (userScrolled) width = currentWidth;
+    captureAtWidth(currentWidth);
   };
   const restore = () => {
     // Replacing an anchored node relocates a live Range onto its parent element.
     if (
-      !enabled() ||
+      !canCapture() ||
       !anchor ||
       anchor.range.startContainer !== anchor.container ||
       !scroller.contains(anchor.container)
@@ -102,6 +125,10 @@ export function preserveReadingPosition(
   };
   const stop = observeResize(scroller, () => {
     const nextWidth = scroller.clientWidth;
+    if (!canCapture()) {
+      width = nextWidth;
+      return;
+    }
     if (width === null) width = nextWidth;
     if (nextWidth === width) {
       if (frame === null) captureAtWidth(nextWidth);
@@ -123,12 +150,15 @@ export function preserveReadingPosition(
     if (document.activeElement === scroller) capture();
   };
   if (scroller.isContentEditable) document.addEventListener("selectionchange", captureSelection);
-  const interrupt = () => {
-    if (frame !== null) cancelAnimationFrame(frame);
+  const interrupt = (event: WheelEvent | TouchEvent) => {
+    scrollIntentAt = event.timeStamp;
+    if (frame === null) return;
+    cancelAnimationFrame(frame);
     anchor = null;
     // Scrolling wins over a pending resize correction; the next frame captures the reader's new place.
     frame = requestAnimationFrame(() => {
       frame = null;
+      if (!canCapture()) return;
       const currentWidth = scroller.clientWidth;
       width = currentWidth;
       captureAtWidth(currentWidth);

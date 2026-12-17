@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ComponentRef,
   type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
@@ -2774,6 +2775,62 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("git status");
   });
+});
+
+it("groups long minimap rails and keeps their strips registered across navigation updates", async () => {
+  const items = Array.from({ length: 500 }, (_, index) => ({
+    id: `turn-${index}`,
+    rowIndex: index,
+    userText: `Prompt ${index + 1}`,
+    assistantText: null,
+  }));
+  const stripMap = new Map<string, HTMLSpanElement>();
+  const onStripLayoutChange = vi.fn();
+  const onSelect = vi.fn();
+  const ref = createRef<ComponentRef<typeof TimelineMinimap>>();
+  await using screen = await render(
+    <div style={{ position: "relative", height: "240px", width: "200px" }}>
+      <TimelineMinimap
+        ref={ref}
+        gutter={46}
+        items={items}
+        stripMap={stripMap}
+        onStripLayoutChange={onStripLayoutChange}
+        onWheel={vi.fn()}
+        onSelect={onSelect}
+      />
+    </div>,
+    // The minimap is tested on its own without navigation routes.
+    { router: false },
+  );
+
+  await vi.waitFor(() => {
+    expect(stripMap.size).toBe(items.length);
+    const strips = screen.container.querySelectorAll("[data-minimap-strip]");
+    expect(strips.length).toBeGreaterThan(0);
+    expect(strips.length).toBeLessThan(items.length);
+    expect(new Set(stripMap.values()).size).toBe(strips.length);
+  });
+  const registrations = onStripLayoutChange.mock.calls.length;
+  expect(registrations).toBeGreaterThan(0);
+  const next = screen.getByRole("button", { name: "Next turn" });
+
+  await act(async () => {
+    ref.current!.setCurrentIndex(23);
+    ref.current!.setAtEnd(true);
+  });
+  await expect.element(next).toBeDisabled();
+  await act(async () => {
+    ref.current!.setCurrentIndex(72);
+    ref.current!.setAtEnd(false);
+  });
+  await expect.element(next).toBeEnabled();
+  await next.click();
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(items[73]);
+  expect(onStripLayoutChange).toHaveBeenCalledTimes(registrations);
+
+  await screen.unmount();
+  expect(stripMap.size).toBe(0);
 });
 
 it("restores timeline minimap interactivity after mouse release in a thread pop-out", async () => {

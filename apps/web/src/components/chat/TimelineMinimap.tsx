@@ -1,5 +1,6 @@
 import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
 import {
+  memo,
   useImperativeHandle,
   useRef,
   useState,
@@ -25,6 +26,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { observeResize } from "~/lib/observeResize";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
 function observeSyncedWave(wave: HTMLSpanElement | null) {
@@ -80,6 +82,111 @@ function onMouseButtonsReleased(target: HTMLElement, onRelease: () => void): () 
   return stop;
 }
 
+// A rail too short for every item groups neighbours onto one strip; the pointer and
+// keyboard still resolve single items.
+function groupTimelineMinimapMarks(items: readonly TimelineMinimapItem[], markCount: number) {
+  const groups: TimelineMinimapItem[][] = Array.from({ length: markCount }, () => []);
+  for (const [index, item] of items.entries()) {
+    groups[resolveTimelineMinimapMarkIndex(index, items.length, markCount)]?.push(item);
+  }
+  return groups;
+}
+
+function makeMinimapStripRef(
+  items: readonly TimelineMinimapItem[],
+  stripMap: Map<string, HTMLSpanElement>,
+  onStripLayoutChange: (() => void) | undefined,
+) {
+  return (node: HTMLSpanElement | null) => {
+    if (!node) return;
+    for (const item of items) stripMap.set(item.id, node);
+    onStripLayoutChange?.();
+    return () => {
+      for (const item of items) {
+        if (stripMap.get(item.id) === node) stripMap.delete(item.id);
+      }
+      onStripLayoutChange?.();
+    };
+  };
+}
+
+const TimelineMinimapStrip = memo(function TimelineMinimapStrip({
+  items,
+  stripMap,
+  onStripLayoutChange,
+  hasNavigationRoom,
+  activeDistance,
+  index,
+  markCount,
+}: {
+  items: readonly TimelineMinimapItem[];
+  stripMap: Map<string, HTMLSpanElement>;
+  onStripLayoutChange: (() => void) | undefined;
+  hasNavigationRoom: boolean;
+  activeDistance: number;
+  index: number;
+  markCount: number;
+}) {
+  const stripRef = makeMinimapStripRef(items, stripMap, onStripLayoutChange);
+  return (
+    // In-view and hover changes animate only transform and opacity.
+    <span
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
+        hasNavigationRoom && "max-w-full",
+        activeDistance === 0 ? "bg-muted-foreground/60" : "bg-muted-foreground/25",
+        activeDistance === 0
+          ? "scale-x-100"
+          : activeDistance === 1
+            ? "scale-x-[0.667]"
+            : activeDistance === 2
+              ? "scale-x-[0.417]"
+              : "scale-x-[0.333]",
+      )}
+      data-in-view="false"
+      data-minimap-strip
+      ref={stripRef}
+      style={
+        {
+          top: `${resolveTimelineMinimapTopPercent(index, markCount)}%`,
+          "--beat": `var(--beat-${5 - Math.abs((index % 10) - 5)}, 0.333)`,
+        } as CSSProperties
+      }
+    />
+  );
+});
+
+const TimelineMinimapMarks = memo(function TimelineMinimapMarks({
+  items,
+  markCount,
+  stripMap,
+  onStripLayoutChange,
+  hasNavigationRoom,
+  activeMarkIndex,
+}: {
+  items: readonly TimelineMinimapItem[];
+  markCount: number;
+  stripMap: Map<string, HTMLSpanElement>;
+  onStripLayoutChange: (() => void) | undefined;
+  hasNavigationRoom: boolean;
+  activeMarkIndex: number | null;
+}) {
+  const groups = groupTimelineMinimapMarks(items, markCount);
+  return groups.map((group, index) => (
+    <TimelineMinimapStrip
+      key={group[0]?.id ?? index}
+      items={group}
+      index={index}
+      markCount={markCount}
+      stripMap={stripMap}
+      onStripLayoutChange={index === 0 ? onStripLayoutChange : undefined}
+      hasNavigationRoom={hasNavigationRoom}
+      activeDistance={activeMarkIndex === null ? 3 : Math.min(3, Math.abs(index - activeMarkIndex))}
+    />
+  ));
+});
+
 export function TimelineMinimap({
   ref,
   gutter,
@@ -113,7 +220,10 @@ export function TimelineMinimap({
   const [railHeight, setRailHeight] = useState(0);
   const railRef = (node: HTMLDivElement | null) => {
     if (!node) return;
-    setRailHeight(node.getBoundingClientRect().height);
+    if (typeof ResizeObserver === "undefined") {
+      setRailHeight(node.getBoundingClientRect().height);
+      return;
+    }
     return observeResize(node, ([entry]) => {
       if (entry) setRailHeight(entry.contentRect.height);
     });
@@ -141,14 +251,14 @@ export function TimelineMinimap({
     resolvedCurrentIndex === null ? null : (items[resolvedCurrentIndex - 1] ?? null);
   const nextItem =
     resolvedCurrentIndex === null || atEnd ? null : (items[resolvedCurrentIndex + 1] ?? null);
+  const selectPrevious = useStableCallback(() => {
+    if (previousItem) onSelect(previousItem);
+  });
+  const selectNext = useStableCallback(() => {
+    if (nextItem) onSelect(nextItem);
+  });
 
-  // A rail too short for every item groups neighbours onto one strip; the pointer and
-  // keyboard still resolve single items.
   const markCount = resolveTimelineMinimapMarkCount(items.length, railHeight);
-  const marks: TimelineMinimapItem[][] = Array.from({ length: markCount }, () => []);
-  for (const [index, item] of items.entries()) {
-    marks[resolveTimelineMinimapMarkIndex(index, items.length, markCount)]?.push(item);
-  }
   const activeMarkIndex =
     resolvedActiveIndex === null
       ? null
@@ -233,9 +343,7 @@ export function TimelineMinimap({
             direction="previous"
             disabled={previousItem === null}
             interactive={navigationInteractive}
-            onClick={() => {
-              if (previousItem) onSelect(previousItem);
-            }}
+            onClick={selectPrevious}
           />
           <button
             aria-label={gt`Jump to message: ${{ text: activeItem?.userText ?? gt`User message` }}`}
@@ -294,52 +402,16 @@ export function TimelineMinimap({
                 style={{ maskSize: `100% ${railHeight / (markCount - 1)}px` }}
               />
             ) : null}
-            {marks.map((markItems, index) => {
-              const top = `${resolveTimelineMinimapTopPercent(index, markCount)}%`;
-              const activeDistance =
-                activeMarkIndex === null ? null : Math.abs(index - activeMarkIndex);
-              return (
-                // Compositor-friendly on purpose: in-view state and the hover
-                // fisheye animate constantly (every scroll tick and streaming
-                // update flips a band of strips), so the strip animates only
-                // transform and opacity.
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
-                    hasNavigationRoom && "max-w-full",
-                    activeDistance === 0 ? "bg-muted-foreground/60" : "bg-muted-foreground/25",
-                    activeDistance === 0
-                      ? "scale-x-100"
-                      : activeDistance === 1
-                        ? "scale-x-[0.667]"
-                        : activeDistance === 2
-                          ? "scale-x-[0.417]"
-                          : "scale-x-[0.333]",
-                  )}
-                  data-in-view="false"
-                  data-minimap-strip
-                  key={markItems[0]?.id ?? index}
-                  ref={(node) => {
-                    if (!node) return;
-                    for (const item of markItems) stripMap.set(item.id, node);
-                    if (index === 0) onStripLayoutChange?.();
-                    return () => {
-                      for (const item of markItems) {
-                        if (stripMap.get(item.id) === node) stripMap.delete(item.id);
-                      }
-                      if (index === 0) onStripLayoutChange?.();
-                    };
-                  }}
-                  style={
-                    {
-                      top,
-                      "--beat": `var(--beat-${5 - Math.abs((index % 10) - 5)}, 0.333)`,
-                    } as CSSProperties
-                  }
-                />
-              );
-            })}
+            {railHeight > 0 || typeof ResizeObserver === "undefined" ? (
+              <TimelineMinimapMarks
+                items={items}
+                markCount={markCount}
+                stripMap={stripMap}
+                onStripLayoutChange={onStripLayoutChange}
+                hasNavigationRoom={hasNavigationRoom}
+                activeMarkIndex={activeMarkIndex}
+              />
+            ) : null}
             {activeItem ? (
               // Display-only: it overlaps the message column, and the strip keeps tracking beneath it.
               <span
@@ -370,9 +442,7 @@ export function TimelineMinimap({
             direction="next"
             disabled={nextItem === null}
             interactive={navigationInteractive}
-            onClick={() => {
-              if (nextItem) onSelect(nextItem);
-            }}
+            onClick={selectNext}
           />
         </div>
       </div>
@@ -380,7 +450,7 @@ export function TimelineMinimap({
   );
 }
 
-function TimelineMinimapNavigationButton({
+const TimelineMinimapNavigationButton = memo(function TimelineMinimapNavigationButton({
   direction,
   disabled,
   interactive,
@@ -423,4 +493,4 @@ function TimelineMinimapNavigationButton({
       <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>
     </Tooltip>
   );
-}
+});
