@@ -105,7 +105,10 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
   estimateSettledTimelineItemSize,
+  advanceSettledTimelineWarmupBudget,
+  INITIAL_SETTLED_TIMELINE_WARMUP_BUDGET,
   growSettledTimelineRowPins,
+  type SettledTimelineWarmupBudget,
   resolveTimelineIsAtEnd,
   resolveTimelineMinimapCurrentIndex,
   resolveTimelineMinimapVisibleTurnRange,
@@ -266,6 +269,22 @@ function preserveSettledRowHeight(frame: HTMLDivElement | null) {
 
 const EMPTY_WARM_ROW_PINS: readonly number[] = [];
 
+interface SettledTimelineRowPreparation {
+  readonly identity: string;
+  readonly rows: readonly MessagesTimelineRow[] | null;
+  readonly indices: readonly number[];
+  readonly batch: {
+    readonly startedAt: number;
+    readonly budget: SettledTimelineWarmupBudget;
+  } | null;
+}
+
+interface SettledTimelineRowProgress {
+  readonly preparation: SettledTimelineRowPreparation;
+  budget: SettledTimelineWarmupBudget | null;
+  requested: boolean;
+}
+
 function useSettledTimelineRowPins(
   identity: string,
   rows: readonly MessagesTimelineRow[] | null,
@@ -274,78 +293,135 @@ function useSettledTimelineRowPins(
   otherIndices: readonly number[],
   otherKeys: readonly string[],
 ): readonly number[] {
-  const [preparation, setPreparation] = useState(() => ({
+  const [preparation, setPreparation] = useState<SettledTimelineRowPreparation>(() => ({
     identity,
     rows,
     indices: EMPTY_WARM_ROW_PINS,
+    batch: null,
   }));
+  const progressRef = useRef<SettledTimelineRowProgress | null>(null);
   const sameVisit =
     preparation.rows === rows && (rows === null || preparation.identity === identity);
-  if (!sameVisit) setPreparation({ identity, rows, indices: EMPTY_WARM_ROW_PINS });
+  if (!sameVisit) setPreparation({ identity, rows, indices: EMPTY_WARM_ROW_PINS, batch: null });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Coordinates idle work with the mounted LegendList viewport and its owner window.
   useLayoutEffect(() => {
-    if (!sameVisit || rows === null || viewport === null) return;
+    if (!sameVisit || rows === null) {
+      progressRef.current = null;
+      return;
+    }
+    if (viewport === null) return;
     const { scrollNode } = viewport;
     const { ownerDocument } = scrollNode;
-    const ownerWindow = ownerDocument.defaultView;
+    const view = ownerDocument.defaultView;
     if (
-      typeof ownerWindow?.requestIdleCallback !== "function" ||
-      typeof ownerWindow.cancelIdleCallback !== "function"
+      typeof view?.requestIdleCallback !== "function" ||
+      typeof view.cancelIdleCallback !== "function"
     ) {
       return;
     }
 
+    const ownerWindow = view;
+    const activeRows = rows;
+    const { batch } = preparation;
+    const previousProgress = progressRef.current;
+    const progress =
+      previousProgress?.preparation === preparation
+        ? previousProgress
+        : {
+            preparation,
+            budget: batch === null ? INITIAL_SETTLED_TIMELINE_WARMUP_BUDGET : null,
+            requested: false,
+          };
+    progressRef.current = progress;
+    if (progress.requested || progress.budget?.allowanceMs === 0) return;
+
     let idle: number | undefined;
+    let commitFrame: number | undefined;
+    let lastNavigationAt = -Infinity;
+    const stopListeningToNavigation = viewport.subscribe((navigation) => {
+      if (navigation.source !== "command") lastNavigationAt = ownerWindow.performance.now();
+    });
+    ownerDocument.addEventListener("visibilitychange", onVisibilityChange);
+
     function schedule() {
-      if (idle === undefined && !ownerDocument.hidden) {
-        idle = ownerWindow?.requestIdleCallback(prepare);
+      if (ownerDocument.hidden || progress.requested) return;
+      if (progress.budget === null && commitFrame === undefined) {
+        // Include synchronous follow-up layout from LegendList, before waiting for another idle slot.
+        commitFrame = ownerWindow.requestAnimationFrame(finishBatch);
       }
+      if (progress.budget && progress.budget.allowanceMs > 0 && idle === undefined) {
+        idle = ownerWindow.requestIdleCallback(prepare);
+      }
+    }
+    function finishBatch() {
+      commitFrame = undefined;
+      if (ownerDocument.hidden || batch === null || progress.budget !== null) return;
+      progress.budget = advanceSettledTimelineWarmupBudget(
+        batch.budget,
+        ownerWindow.performance.now() - batch.startedAt,
+      );
+      if (progress.budget.allowanceMs === 0) dispose();
+      else schedule();
     }
     function prepare(deadline: IdleDeadline) {
       idle = undefined;
-      if (ownerDocument.hidden) return;
-      if (deadline.timeRemaining() < 4) {
+      const { budget } = progress;
+      if (ownerDocument.hidden || progress.requested || budget === null) return;
+      if (deadline.timeRemaining() < 4 || ownerWindow.performance.now() - lastNavigationAt < 100) {
         schedule();
         return;
       }
       const list = listRef.current;
       if (!list || list.getScrollableNode() !== scrollNode) return;
       const state = list.getState();
-      if (state.data !== rows || !rows || state.scrollLength <= 0) return;
+      if (state.data !== activeRows || state.scrollLength <= 0) return;
+      if (Math.abs(state.scrollVelocity) > 0.1) {
+        schedule();
+        return;
+      }
       const otherPins = new Set(otherIndices);
       for (const key of otherKeys) {
         const index = state.indexByKey(key);
         if (index !== undefined) otherPins.add(index);
       }
       const indices = growSettledTimelineRowPins({
-        rowCount: rows.length,
+        rowCount: activeRows.length,
         firstBuffered: state.startBuffered,
         lastBuffered: state.endBuffered,
         pinned: preparation.indices,
         otherPins,
       });
-      if (indices === preparation.indices) return;
-      // The next batch gets its own idle slot after this transition commits.
+      if (indices === preparation.indices) {
+        dispose();
+        return;
+      }
+      progress.requested = true;
+      const startedAt = ownerWindow.performance.now();
       startTransition(() =>
-        setPreparation((current) => (current === preparation ? { ...current, indices } : current)),
+        setPreparation((current) =>
+          current === preparation ? { ...current, indices, batch: { startedAt, budget } } : current,
+        ),
       );
     }
     function cancel() {
-      if (idle !== undefined) ownerWindow?.cancelIdleCallback(idle);
+      if (idle !== undefined) ownerWindow.cancelIdleCallback(idle);
+      if (commitFrame !== undefined) ownerWindow.cancelAnimationFrame(commitFrame);
       idle = undefined;
+      commitFrame = undefined;
     }
     function onVisibilityChange() {
       if (ownerDocument.hidden) cancel();
       else schedule();
     }
+    function dispose() {
+      cancel();
+      stopListeningToNavigation();
+      ownerDocument.removeEventListener("visibilitychange", onVisibilityChange);
+    }
 
     schedule();
-    ownerDocument.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      cancel();
-      ownerDocument.removeEventListener("visibilitychange", onVisibilityChange);
-    };
+    return dispose;
   }, [listRef, otherIndices, otherKeys, preparation, rows, sameVisit, viewport]);
 
   return sameVisit ? preparation.indices : EMPTY_WARM_ROW_PINS;

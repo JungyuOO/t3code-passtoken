@@ -33,6 +33,8 @@ import {
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
   estimateSettledTimelineItemSize,
+  advanceSettledTimelineWarmupBudget,
+  INITIAL_SETTLED_TIMELINE_WARMUP_BUDGET,
   growSettledTimelineRowPins,
   resolveTimelineMinimapCurrentIndex,
   resolveTimelineMinimapVisibleTurnRange,
@@ -211,6 +213,21 @@ describe("idle preparation of settled timeline rows", () => {
       pinned,
       otherPins: new Set(otherPins),
     });
+
+  it("stops idle preparation after a single long commit", () => {
+    const budget = advanceSettledTimelineWarmupBudget(INITIAL_SETTLED_TIMELINE_WARMUP_BUDGET, 50);
+    expect(budget).toEqual({ spentMs: 50, allowanceMs: 0 });
+  });
+
+  it("continues quick commits until their cumulative cost reaches the visit budget", () => {
+    const first = advanceSettledTimelineWarmupBudget(INITIAL_SETTLED_TIMELINE_WARMUP_BUDGET, 40);
+    expect(first).toEqual({ spentMs: 40, allowanceMs: 50 });
+    const second = advanceSettledTimelineWarmupBudget(first, 35);
+    expect(second).toEqual({ spentMs: 75, allowanceMs: 25 });
+    const third = advanceSettledTimelineWarmupBudget(second, 24);
+    expect(third).toEqual({ spentMs: 99, allowanceMs: 1 });
+    expect(advanceSettledTimelineWarmupBudget(third, 1)).toEqual({ spentMs: 100, allowanceMs: 0 });
+  });
 
   it("retains the existing buffer and adds at most two nearby rows above the bottom", () => {
     const first = grow(10, 6, 9, []);

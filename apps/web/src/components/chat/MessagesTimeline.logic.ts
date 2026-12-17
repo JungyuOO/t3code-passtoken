@@ -637,6 +637,33 @@ function estimateWrappedLineCount(text: string): number {
   return lines;
 }
 
+const SETTLED_TIMELINE_BATCH_LIMIT_MS = 50;
+const SETTLED_TIMELINE_TOTAL_LIMIT_MS = 100;
+
+export interface SettledTimelineWarmupBudget {
+  readonly spentMs: number;
+  readonly allowanceMs: number;
+}
+
+export const INITIAL_SETTLED_TIMELINE_WARMUP_BUDGET: SettledTimelineWarmupBudget = {
+  spentMs: 0,
+  allowanceMs: SETTLED_TIMELINE_BATCH_LIMIT_MS,
+};
+
+export function advanceSettledTimelineWarmupBudget(
+  budget: SettledTimelineWarmupBudget,
+  elapsedMs: number,
+): SettledTimelineWarmupBudget {
+  const spentMs = budget.spentMs + elapsedMs;
+  return {
+    spentMs,
+    allowanceMs:
+      elapsedMs >= budget.allowanceMs
+        ? 0
+        : Math.min(SETTLED_TIMELINE_BATCH_LIMIT_MS, SETTLED_TIMELINE_TOTAL_LIMIT_MS - spentMs),
+  };
+}
+
 export function growSettledTimelineRowPins({
   rowCount,
   firstBuffered,
