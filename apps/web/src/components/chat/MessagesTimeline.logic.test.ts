@@ -1,6 +1,7 @@
 import { ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
 import {
   CheckpointRef,
+  ChatAttachmentId,
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -23,7 +24,7 @@ import {
   makeStreamingWorkTimelineFixture,
   withStreamedText,
 } from "../../test-fixtures";
-import type { TurnDiffSummary } from "../../types";
+import type { ChatMessage, TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
 import { MessageId, RunId } from "@t3tools/contracts";
 import {
@@ -31,12 +32,211 @@ import {
   deriveMessagesTimelineRows,
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
+  estimateSettledTimelineItemSize,
+  growSettledTimelineRowPins,
   resolveTimelineMinimapCurrentIndex,
   resolveTimelineMinimapVisibleTurnRange,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
+
+describe("keeping settled text timeline rows mounted", () => {
+  const createdAt = "2026-09-03T12:00:00.000Z";
+  const message = (
+    text: string,
+    overrides?: Partial<ChatMessage>,
+  ): Extract<MessagesTimelineRow, { kind: "message" }> => ({
+    kind: "message",
+    id: "message",
+    createdAt,
+    message: {
+      id: MessageId.make("message"),
+      role: "user",
+      text,
+      runId: null,
+      streaming: false,
+      createdAt,
+      updatedAt: createdAt,
+      ...overrides,
+    },
+    showAssistantMeta: false,
+    showAssistantCopyButton: false,
+    assistantCopyStreaming: false,
+  });
+  const work = {
+    kind: "work-toggle",
+    id: "work",
+    createdAt,
+    groupId: "work",
+    hiddenCount: 2,
+    expanded: false,
+    summary: "Read two files",
+    summaryKind: "read",
+    hasFailure: false,
+  } satisfies MessagesTimelineRow;
+
+  const canPrepareSettledRows = (rows: readonly MessagesTimelineRow[]) =>
+    estimateSettledTimelineItemSize(rows) !== null;
+
+  it("starts at 90px for short text and hints at more height for wrapped or multiline messages", () => {
+    const tallMessage = message("a\r\n" + "b".repeat(91));
+    expect(estimateSettledTimelineItemSize([message("Question"), work])).toBe(90);
+    expect(estimateSettledTimelineItemSize([tallMessage])).toBe(103);
+    expect(estimateSettledTimelineItemSize([message("x".repeat(271)), tallMessage])).toBe(114);
+    expect(estimateSettledTimelineItemSize([message("x\n".repeat(40))])).toBe(220);
+    expect(estimateSettledTimelineItemSize([message("![image](/preview.png)")])).toBeNull();
+  });
+
+  it("keeps bounded text, compact work and assistant metadata mounted", () => {
+    const assistant = message("Answer", { role: "assistant" });
+    const meta: MessagesTimelineRow = { ...assistant, kind: "assistant-meta", id: "footer" };
+    expect(canPrepareSettledRows([message("Question"), work, assistant, meta])).toBe(true);
+    expect(canPrepareSettledRows(Array.from({ length: 48 }, () => message("x")))).toBe(true);
+    const fullBudget = Array.from({ length: 6 }, () => message("x".repeat(4_096)));
+    expect(canPrepareSettledRows(fullBudget)).toBe(true);
+    expect(canPrepareSettledRows([...fullBudget, message("x")])).toBe(false);
+  });
+
+  it("keeps closed turn and attempt folds in a modest conversation until they expand", () => {
+    const runId = RunId.make("run-with-work");
+    const user = message("Check the build");
+    const assistant = message("The build passed.", { role: "assistant", runId });
+    const turn = {
+      kind: "turn-fold",
+      id: "turn-fold",
+      createdAt,
+      runId,
+      label: "Worked for 12s",
+      expanded: false,
+      deferredWorkItemIds: ["deferred-work"],
+    } satisfies MessagesTimelineRow;
+    const attempt = {
+      kind: "attempt-fold",
+      id: "attempt-fold",
+      createdAt,
+      runId,
+      attemptId: RunAttemptId.make("previous-attempt"),
+      label: "Superseded attempt",
+      expanded: false,
+    } satisfies MessagesTimelineRow;
+
+    expect(canPrepareSettledRows([user, turn, assistant])).toBe(true);
+    expect(canPrepareSettledRows([user, attempt, assistant])).toBe(true);
+    expect(canPrepareSettledRows([user, { ...turn, expanded: true }, assistant])).toBe(false);
+    expect(canPrepareSettledRows([user, { ...attempt, expanded: true }, assistant])).toBe(false);
+    expect(canPrepareSettledRows([user, { ...turn, agents: { running: 0 } }, assistant])).toBe(
+      false,
+    );
+    expect(canPrepareSettledRows([user, { ...turn, label: "x".repeat(513) }, assistant])).toBe(
+      false,
+    );
+    const fullBudget = Array.from({ length: 6 }, () => message("x".repeat(4_096)));
+    expect(canPrepareSettledRows([...fullBudget, turn])).toBe(false);
+  });
+
+  it("keeps virtualization when a text message carries measured media", () => {
+    expect(canPrepareSettledRows([message("Plain text", { mediaSizes: {} })])).toBe(true);
+    expect(
+      canPrepareSettledRows([
+        message("Image reply", {
+          role: "assistant",
+          mediaSizes: { "/image.png": { width: 640, height: 480 } },
+        }),
+      ]),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["too many rows", Array.from({ length: 49 }, () => message("x"))],
+    ["a long message", [message("x".repeat(4_097))]],
+    ["a streaming message", [message("partial", { role: "assistant", streaming: true })]],
+    [
+      "an active message",
+      [{ ...message("partial", { role: "assistant" }), assistantCopyStreaming: true }],
+    ],
+    [
+      "an attachment",
+      [
+        message("See file", {
+          attachments: [
+            {
+              type: "file",
+              id: ChatAttachmentId.make("file"),
+              name: "note.txt",
+              mimeType: "text/plain",
+              sizeBytes: 5,
+            },
+          ],
+        }),
+      ],
+    ],
+    ["expanded work", [{ ...work, expanded: true }]],
+    ["an oversized work summary", [{ ...work, summary: "x".repeat(513) }]],
+    ["live work", [{ kind: "working", id: "running", createdAt }]],
+  ] satisfies ReadonlyArray<readonly [string, ReadonlyArray<MessagesTimelineRow>]>)(
+    "keeps virtualization for %s",
+    (_name, rows) => {
+      expect(canPrepareSettledRows(rows)).toBe(false);
+    },
+  );
+
+  it.each([
+    "![preview](/preview.png)",
+    "<IMG src='/preview.png'>",
+    "<audio controls>",
+    "<video controls>",
+    "<iframe>",
+    "<svg>",
+    "```mermaid",
+    "~~~html",
+    "```preview-widget",
+  ])("keeps virtualization for embedded content %s", (text) => {
+    expect(canPrepareSettledRows([message(text)])).toBe(false);
+  });
+});
+
+describe("idle preparation of settled timeline rows", () => {
+  const grow = (
+    rowCount: number,
+    firstBuffered: number,
+    lastBuffered: number,
+    pinned: readonly number[],
+    otherPins: readonly number[] = [],
+  ) =>
+    growSettledTimelineRowPins({
+      rowCount,
+      firstBuffered,
+      lastBuffered,
+      pinned,
+      otherPins: new Set(otherPins),
+    });
+
+  it("retains the existing buffer and adds at most two nearby rows above the bottom", () => {
+    const first = grow(10, 6, 9, []);
+    expect(first).toEqual([4, 5, 6, 7, 8, 9]);
+    expect(grow(10, 6, 9, first)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it("finds the nearest rows on both sides without duplicating other pins", () => {
+    const first = grow(10, 4, 5, []);
+    expect(first).toEqual([3, 4, 5, 6]);
+    expect(grow(10, 4, 5, first, [2, 7])).toEqual([1, 3, 4, 5, 6, 8]);
+  });
+
+  it("leaves a fitting list alone and stops preparing once every row is covered", () => {
+    const empty: readonly number[] = [];
+    expect(grow(4, 0, 3, empty)).toBe(empty);
+    expect(grow(4, -1, -1, empty)).toBe(empty);
+    expect(grow(4, 1, 2, empty, [0, 3])).toBe(empty);
+
+    const first = grow(12, 4, 7, empty, [0, 11]);
+    const second = grow(12, 4, 7, first, [0, 11]);
+    const last = grow(12, 4, 7, second, [0, 11]);
+    expect(last).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(grow(12, 4, 7, last, [0, 11])).toBe(last);
+  });
+});
 
 describe("timeline minimap navigation", () => {
   const rows = [4, 10, 18];

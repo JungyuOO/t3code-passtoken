@@ -44,6 +44,7 @@ import { flushSync } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isElectron } from "~/env";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
@@ -55,6 +56,7 @@ import { resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   memo,
+  startTransition,
   use,
   useContext,
   useLayoutEffect,
@@ -102,6 +104,8 @@ import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
+  estimateSettledTimelineItemSize,
+  growSettledTimelineRowPins,
   resolveTimelineIsAtEnd,
   resolveTimelineMinimapCurrentIndex,
   resolveTimelineMinimapVisibleTurnRange,
@@ -232,6 +236,119 @@ function TimelineListFooter({
       </div>
     </div>
   );
+}
+
+function preserveSettledRowHeight(frame: HTMLDivElement | null) {
+  if (
+    frame === null ||
+    typeof CSS === "undefined" ||
+    !CSS.supports("content-visibility", "auto") ||
+    !CSS.supports("contain-intrinsic-block-size", "auto 1px")
+  )
+    return;
+
+  let measuredSize: number | undefined;
+  const stopObserving = observeResize(frame, ([entry]) => {
+    const size = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect.height;
+    if (size === undefined || !Number.isFinite(size) || size <= 0 || size === measuredSize) return;
+    // Preserve the measured height before letting this row skip offscreen rendering.
+    frame.style.containIntrinsicBlockSize = `auto ${size}px`;
+    if (measuredSize === undefined) frame.style.contentVisibility = "auto";
+    measuredSize = size;
+  });
+  return () => {
+    stopObserving();
+    if (measuredSize === undefined) return;
+    frame.style.contentVisibility = "";
+    frame.style.containIntrinsicBlockSize = "";
+  };
+}
+
+const EMPTY_WARM_ROW_PINS: readonly number[] = [];
+
+function useSettledTimelineRowPins(
+  identity: string,
+  rows: readonly MessagesTimelineRow[] | null,
+  viewport: TimelineViewport | null,
+  listRef: React.RefObject<LegendListRef | null>,
+  otherIndices: readonly number[],
+  otherKeys: readonly string[],
+): readonly number[] {
+  const [preparation, setPreparation] = useState(() => ({
+    identity,
+    rows,
+    indices: EMPTY_WARM_ROW_PINS,
+  }));
+  const sameVisit =
+    preparation.rows === rows && (rows === null || preparation.identity === identity);
+  if (!sameVisit) setPreparation({ identity, rows, indices: EMPTY_WARM_ROW_PINS });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Coordinates idle work with the mounted LegendList viewport and its owner window.
+  useLayoutEffect(() => {
+    if (!sameVisit || rows === null || viewport === null) return;
+    const { scrollNode } = viewport;
+    const { ownerDocument } = scrollNode;
+    const ownerWindow = ownerDocument.defaultView;
+    if (
+      typeof ownerWindow?.requestIdleCallback !== "function" ||
+      typeof ownerWindow.cancelIdleCallback !== "function"
+    ) {
+      return;
+    }
+
+    let idle: number | undefined;
+    function schedule() {
+      if (idle === undefined && !ownerDocument.hidden) {
+        idle = ownerWindow?.requestIdleCallback(prepare);
+      }
+    }
+    function prepare(deadline: IdleDeadline) {
+      idle = undefined;
+      if (ownerDocument.hidden) return;
+      if (deadline.timeRemaining() < 4) {
+        schedule();
+        return;
+      }
+      const list = listRef.current;
+      if (!list || list.getScrollableNode() !== scrollNode) return;
+      const state = list.getState();
+      if (state.data !== rows || !rows || state.scrollLength <= 0) return;
+      const otherPins = new Set(otherIndices);
+      for (const key of otherKeys) {
+        const index = state.indexByKey(key);
+        if (index !== undefined) otherPins.add(index);
+      }
+      const indices = growSettledTimelineRowPins({
+        rowCount: rows.length,
+        firstBuffered: state.startBuffered,
+        lastBuffered: state.endBuffered,
+        pinned: preparation.indices,
+        otherPins,
+      });
+      if (indices === preparation.indices) return;
+      // The next batch gets its own idle slot after this transition commits.
+      startTransition(() =>
+        setPreparation((current) => (current === preparation ? { ...current, indices } : current)),
+      );
+    }
+    function cancel() {
+      if (idle !== undefined) ownerWindow?.cancelIdleCallback(idle);
+      idle = undefined;
+    }
+    function onVisibilityChange() {
+      if (ownerDocument.hidden) cancel();
+      else schedule();
+    }
+
+    schedule();
+    ownerDocument.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      cancel();
+      ownerDocument.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [listRef, otherIndices, otherKeys, preparation, rows, sameVisit, viewport]);
+
+  return sameVisit ? preparation.indices : EMPTY_WARM_ROW_PINS;
 }
 
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
@@ -990,7 +1107,21 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setFullscreenAppRowId((current) => (fullscreen ? rowId : current === rowId ? null : current));
   };
   const selectedRowIds = useSelectedTimelineRowIds(timelineViewportElement);
-  const alwaysRenderIndices = [
+  const settledItemSize =
+    isElectron &&
+    !isWorking &&
+    !findOpen &&
+    !findActive &&
+    citationRequest === null &&
+    !citationPositioning &&
+    !historyControls?.hasMoreHistory &&
+    !historyControls?.loading &&
+    !historyControls?.gaps?.length
+      ? estimateSettledTimelineItemSize(rows)
+      : null;
+  const keepSettledRows =
+    settledItemSize !== null && !restoringThreadPosition && settlingListIdentity === null;
+  const originalAlwaysRenderIndices = [
     ...(restoringAlwaysRender?.indices ?? []),
     ...timelineRowSpanIndices(rows, selectedRowIds),
   ];
@@ -1009,6 +1140,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
       [...playingAudioRows].filter(([audio]) => audio.isConnected).map(([, rowId]) => rowId),
     ),
   ];
+  const warmRowPins = useSettledTimelineRowPins(
+    listIdentityKey,
+    keepSettledRows ? rows : null,
+    attachedViewport,
+    listRef,
+    originalAlwaysRenderIndices,
+    alwaysRenderKeys,
+  );
+  const alwaysRenderIndices =
+    warmRowPins.length === 0
+      ? originalAlwaysRenderIndices
+      : [...new Set([...originalAlwaysRenderIndices, ...warmRowPins])];
   const alwaysRender =
     alwaysRenderIndices.length === 0 && alwaysRenderKeys.length === 0
       ? undefined
@@ -1819,6 +1962,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       {gapControls(item.id)}
       <div
         className="messages-timeline-row-frame"
+        ref={keepSettledRows ? preserveSettledRowHeight : undefined}
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
@@ -1844,6 +1988,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listExtraData = {
     identity: listIdentityKey,
     rowCount: rows.length,
+    // Eligibility also changes the frame ref on rows that are already mounted.
+    keepSettledRows,
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
@@ -1946,7 +2092,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               keyExtractor={keyExtractor}
               getItemType={getItemType}
               renderItem={renderItem}
-              estimatedItemSize={90}
+              estimatedItemSize={settledItemSize ?? 90}
               initialScrollAtEnd={!findActive && citationRequest === null && !opensAwayFromEnd}
               // Legend needs a data refresh to mount new pins without a scroll event.
               dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}

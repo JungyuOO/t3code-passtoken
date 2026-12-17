@@ -552,6 +552,135 @@ export type MessagesTimelineRow = MessagesTimelineRowContent & {
   readonly historyEndOrdinal?: number | undefined;
 };
 
+const SETTLED_TEXT_MAX_ROWS = 48;
+const SETTLED_TEXT_MAX_UNITS = 24 * 1_024;
+const SETTLED_MESSAGE_MAX_UNITS = 4_096;
+const SETTLED_SUMMARY_MAX_UNITS = 512;
+const EMBEDDED_TIMELINE_CONTENT =
+  /!\[|<\s*(?:img|audio|video|iframe|svg)\b|^[\t >*+\-\d.)]*(?:`{3,}|~{3,})[ \t]*(?:[\w-]*[-.])?(?:mermaid|html|preview|widget|mcp-app)\b/im;
+
+/** A bounded starting estimate for text timelines; LegendList still measures every row. */
+export function estimateSettledTimelineItemSize(
+  rows: readonly MessagesTimelineRow[],
+): number | null {
+  if (rows.length === 0 || rows.length > SETTLED_TEXT_MAX_ROWS) return null;
+  let units = 0;
+  let height = 0;
+  for (const row of rows) {
+    switch (row.kind) {
+      case "message":
+      case "assistant-meta": {
+        const { message, projectedItem } = row;
+        if (
+          (message.role !== "user" && message.role !== "assistant") ||
+          message.streaming ||
+          row.assistantCopyStreaming ||
+          (projectedItem !== undefined && projectedItem.item.status !== "completed") ||
+          (message.attachments?.length ?? 0) > 0 ||
+          (message.mediaSizes !== undefined && Object.keys(message.mediaSizes).length > 0) ||
+          message.text.length > SETTLED_MESSAGE_MAX_UNITS
+        ) {
+          return null;
+        }
+        // The metadata row's text belongs to the assistant message it follows.
+        if (row.kind === "message") {
+          units += message.text.length;
+          if (units > SETTLED_TEXT_MAX_UNITS || EMBEDDED_TIMELINE_CONTENT.test(message.text)) {
+            return null;
+          }
+          height += 40 + 21 * estimateWrappedLineCount(message.text);
+        } else {
+          height += 32;
+        }
+        break;
+      }
+      case "work-toggle":
+      case "turn-fold":
+      case "attempt-fold": {
+        const label = row.kind === "work-toggle" ? row.summary : row.label;
+        if (
+          row.expanded ||
+          // A turn fold has agents only when the run has agent rows, even if none are still running.
+          (row.kind === "turn-fold" && row.agents !== undefined) ||
+          label.length > SETTLED_SUMMARY_MAX_UNITS
+        ) {
+          return null;
+        }
+        units += label.length;
+        if (units > SETTLED_TEXT_MAX_UNITS) return null;
+        height += 32;
+        break;
+      }
+      default:
+        return null;
+    }
+  }
+  return Math.max(90, Math.min(220, Math.round(height / rows.length)));
+}
+
+function estimateWrappedLineCount(text: string): number {
+  let lines = 1;
+  let columns = 0;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code === 10) {
+      lines++;
+      columns = 0;
+    } else if (code !== 13 || text.charCodeAt(index + 1) !== 10) {
+      if (columns === 90) {
+        lines++;
+        columns = 0;
+      }
+      columns++;
+    }
+  }
+  return lines;
+}
+
+export function growSettledTimelineRowPins({
+  rowCount,
+  firstBuffered,
+  lastBuffered,
+  pinned,
+  otherPins,
+}: {
+  readonly rowCount: number;
+  readonly firstBuffered: number;
+  readonly lastBuffered: number;
+  readonly pinned: readonly number[];
+  readonly otherPins: ReadonlySet<number>;
+}): readonly number[] {
+  if (
+    firstBuffered < 0 ||
+    lastBuffered < firstBuffered ||
+    lastBuffered >= rowCount ||
+    pinned.length === rowCount ||
+    (pinned.length === 0 && firstBuffered === 0 && lastBuffered === rowCount - 1)
+  ) {
+    return pinned;
+  }
+
+  const next = new Set(pinned);
+  let before = firstBuffered - 1;
+  let after = lastBuffered + 1;
+  let newRows = 0;
+  while (newRows < 2 && (before >= 0 || after < rowCount)) {
+    const index =
+      after >= rowCount || (before >= 0 && firstBuffered - before <= after - lastBuffered)
+        ? before--
+        : after++;
+    if (next.has(index) || otherPins.has(index)) continue;
+    next.add(index);
+    newRows++;
+  }
+  if (newRows === 0 && pinned.length === 0) return pinned;
+  // The current buffer is already mounted, so retaining it costs no new rows.
+  for (let index = firstBuffered; index <= lastBuffered; index++) {
+    if (!otherPins.has(index)) next.add(index);
+  }
+  return next.size === pinned.length ? pinned : [...next].sort((a, b) => a - b);
+}
+
 export function timelineRowHistoryEndOrdinal(row: MessagesTimelineRow): number | undefined {
   switch (row.kind) {
     case "message":
