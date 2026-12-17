@@ -1,4 +1,7 @@
-import { PASS_TOKEN_RELEASES_URL, PASS_TOKEN_REPOSITORY_URL } from "@t3tools/contracts";
+import {
+  PASS_TOKEN_RELEASES_URL,
+  PASS_TOKEN_REPOSITORY_URL,
+} from "@t3tools/contracts/passTokenBrand";
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
 const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";

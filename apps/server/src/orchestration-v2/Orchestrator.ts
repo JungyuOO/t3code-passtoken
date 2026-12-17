@@ -98,7 +98,7 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { choosePassTokenModel } from "@t3tools/shared/usageLimits";
+import { choosePassTokenModel, passTokenSourceIndex } from "@t3tools/shared/usageLimits";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -2174,43 +2174,55 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly projection: OrchestrationV2ThreadProjection;
     readonly current: ModelSelection;
     readonly settings: ServerSettingsValue;
-    readonly now: DateTime.Utc;
+    readonly now?: DateTime.Utc | undefined;
     readonly failed?: OrchestrationV2Run;
   }) {
-    const { projection, current, settings, now, failed } = input;
+    const { projection, current, settings, failed } = input;
+    const getSnapshots = providerAdapters.getSnapshots;
     if (
       !settings.passToken.enabled ||
       settings.passToken.models.length < 2 ||
-      providerAdapters.getSnapshots === undefined ||
+      getSnapshots === undefined ||
       !settings.passToken.models.some((model) => model.instanceId === current.instanceId)
     )
       return undefined;
 
-    const providers = yield* providerAdapters.getSnapshots(
-      new Set(settings.passToken.models.map((selection) => selection.instanceId)),
-    );
+    const now = DateTime.toEpochMillis(input.now ?? (yield* DateTime.now));
+    const source =
+      failed === undefined ? (yield* getSnapshots(new Set([current.instanceId])))[0] : undefined;
+    if (
+      failed === undefined &&
+      passTokenSourceIndex({ settings: settings.passToken, current, source, now }) === -1
+    )
+      return undefined;
+
+    const targetIds = new Set(settings.passToken.models.map((selection) => selection.instanceId));
+    if (source !== undefined) targetIds.delete(current.instanceId);
+    const snapshots = yield* getSnapshots(targetIds);
+    const providers = source === undefined ? snapshots : [source, ...snapshots];
     const attemptedInstanceIds = new Set(failed?.passToken?.attemptedInstanceIds);
     attemptedInstanceIds.add(current.instanceId);
     const excluded = new Set(attemptedInstanceIds);
-    while (true) {
-      const selection = choosePassTokenModel({
+    const choose = () =>
+      choosePassTokenModel({
         settings,
         projectId: projection.thread.projectId,
         providers,
         current,
-        now: DateTime.toEpochMillis(now),
+        now,
         force: failed !== undefined,
         excludedInstanceIds: excluded,
       });
-      if (selection === null) return undefined;
-      if (!(yield* passTokenThreadReady(projection))) return undefined;
-      const snapshot = providers.find((provider) => provider.instanceId === selection.instanceId);
+    let selection = choose();
+    if (selection === null || !(yield* passTokenThreadReady(projection))) return undefined;
+
+    while (selection !== null) {
+      const instanceId = selection.instanceId;
+      const snapshot = providers.find((provider) => provider.instanceId === instanceId);
       const metadata =
         providerAdapters.getMetadata === undefined
           ? undefined
-          : yield* providerAdapters
-              .getMetadata(selection.instanceId)
-              .pipe(Effect.orElseSucceed(() => null));
+          : yield* providerAdapters.getMetadata(instanceId).pipe(Effect.orElseSucceed(() => null));
       if (
         (snapshot?.supportedRuntimeModes !== undefined &&
           !snapshot.supportedRuntimeModes.includes(projection.thread.runtimeMode)) ||
@@ -2222,7 +2234,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             !metadata.capabilities.context.supportsFullThreadHandoff ||
             !metadata.capabilities.context.supportsDeltaHandoff))
       ) {
-        excluded.add(selection.instanceId);
+        excluded.add(instanceId);
+        selection = choose();
         continue;
       }
       return {
@@ -2236,6 +2249,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       } satisfies PassTokenRoute;
     }
+    return undefined;
   });
 
   const passTokenNotice = (
@@ -3077,13 +3091,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
       const originalSelection = queuedRunModelSelection(projection, storedQueuedRun);
-      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const nowForQueue = options?.userStarted === true ? undefined : yield* DateTime.now;
+      // A limited provider would fail and consume every waiting message.
+      if (usageLimitHoldsQueue(projection, originalSelection.instanceId, nowForQueue)) return;
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const route =
         settings.passToken.enabled &&
         queuedMessage !== undefined &&
         passTokenEligibleMessage(queuedMessage) &&
-        !usageLimitHoldsQueue(projection, originalSelection.instanceId, nowForQueue) &&
         storedQueuedRun.freshContext !== true &&
         storedQueuedRun.workspacePreparation === undefined &&
         storedQueuedRun.steerWhenReadyRunId === undefined &&
@@ -3096,7 +3111,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               projection,
               settings,
               current: originalSelection,
-              now: yield* DateTime.now,
+              now: nowForQueue,
             })
           : undefined;
       const modelSelection = route?.selection ?? originalSelection;
@@ -3106,8 +3121,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: modelSelection.instanceId,
         ...(route === undefined ? {} : { passToken: route.passToken }),
       };
-      // A limited provider would fail and consume every waiting message.
-      if (usageLimitHoldsQueue(projection, queuedRun.providerInstanceId, nowForQueue)) {
+      if (
+        route !== undefined &&
+        usageLimitHoldsQueue(projection, queuedRun.providerInstanceId, nowForQueue)
+      ) {
         return;
       }
       // Waits without a hold: lowering the thread's mode starts the queue again.
@@ -9321,7 +9338,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             projection,
             settings: yield* serverSettings.getSettings.pipe(Effect.orDie),
             current: modelSelection,
-            now: yield* DateTime.now,
           })
         : undefined);
     if (route !== undefined) {

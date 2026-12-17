@@ -1,4 +1,4 @@
-import { PASS_TOKEN_HOME_DIRECTORY } from "@t3tools/contracts";
+import { PASS_TOKEN_HOME_DIRECTORY } from "@t3tools/contracts/passTokenBrand";
 import * as Option from "effect/Option";
 
 export type JoinPath = (first: string, ...segments: string[]) => string;

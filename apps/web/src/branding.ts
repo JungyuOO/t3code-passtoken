@@ -1,8 +1,5 @@
-import {
-  PASS_TOKEN_APP_NAME,
-  PASS_TOKEN_RELEASES_URL,
-  type DesktopAppBranding,
-} from "@t3tools/contracts";
+import type { DesktopAppBranding } from "@t3tools/contracts";
+import { PASS_TOKEN_APP_NAME, PASS_TOKEN_RELEASES_URL } from "@t3tools/contracts/passTokenBrand";
 import {
   formatAppDisplayName,
   resolveHostedAppChannelLabel,

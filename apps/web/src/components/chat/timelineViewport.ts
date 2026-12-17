@@ -107,11 +107,25 @@ export function attachTimelineViewport(
     emit({ source: "wheel", direction: event.deltaY < 0 ? "up" : "down" });
   };
   const handleTouchMove = () => emit({ source: "touch" });
+  const frames = scrollNode.getElementsByTagName("iframe");
+  let scrolledUp: ReturnType<typeof createUpwardScrollDetector> | undefined;
+  const seedScrollDetector = () => {
+    scrolledUp ??= createUpwardScrollDetector({
+      top: scrollNode.scrollTop,
+      height: scrollNode.scrollHeight,
+    });
+  };
+  if (frames.length > 0) seedScrollDetector();
+
+  const handleFrameActivation = (event: Event) => {
+    if (event.target instanceof HTMLIFrameElement) seedScrollDetector();
+  };
   // A text selection dragged past the viewport's edge scrolls it with no wheel, key or touch
   // event, so that scroll counts while the mouse button that started the selection is held.
   let mouseHeld = false;
   const releaseMouse = () => {
     mouseHeld = false;
+    if (frames.length === 0) scrolledUp = undefined;
   };
   const selectingText = () => {
     const selection = doc.getSelection();
@@ -126,6 +140,10 @@ export function attachTimelineViewport(
   // also targets it, so only a press at its trailing edge counts.
   const handlePointerDown = (event: PointerEvent) => {
     mouseHeld = event.button === 0 && event.pointerType === "mouse";
+    if (mouseHeld) {
+      if (frames.length === 0) scrolledUp = undefined;
+      seedScrollDetector();
+    }
     emit({
       source: "pointer",
       onScrollbar:
@@ -165,27 +183,30 @@ export function attachTimelineViewport(
   };
   // Input inside an embedded frame reaches none of the listeners above, but
   // its scroll still chains out to the timeline.
-  const scrolledUp = createUpwardScrollDetector({
-    top: scrollNode.scrollTop,
-    height: scrollNode.scrollHeight,
-  });
   // Only a frame's input reaches the timeline unseen. Any other unexplained upward move is not
   // the reader's: the browser clamps scrollTop when content briefly shrinks.
   const frameHasInput = () =>
     scrollNode.querySelector("iframe:hover") !== null ||
     (doc.activeElement instanceof HTMLIFrameElement && scrollNode.contains(doc.activeElement));
   const handleScroll = () => {
+    const hasFrames = frames.length > 0;
+    if (!mouseHeld && !hasFrames) {
+      scrolledUp = undefined;
+      return;
+    }
+    const top = scrollNode.scrollTop;
+    const height = scrollNode.scrollHeight;
+    if (scrolledUp === undefined) {
+      scrolledUp = createUpwardScrollDetector({ top, height });
+      return;
+    }
     if (
-      scrolledUp({
-        top: scrollNode.scrollTop,
-        height: scrollNode.scrollHeight,
-        programmatic: programmaticHolds > 0,
-      }) &&
-      (selectingText() || frameHasInput()) &&
+      scrolledUp({ top, height, programmatic: programmaticHolds > 0 }) &&
+      (selectingText() || (hasFrames && frameHasInput())) &&
       // LegendList updates its scroll state on the next animation frame.
       resolveTimelineIsAtEnd({
-        contentLength: scrollNode.scrollHeight,
-        scroll: scrollNode.scrollTop,
+        contentLength: height,
+        scroll: top,
         scrollLength: scrollNode.clientHeight,
       }) === false
     ) {
@@ -209,6 +230,9 @@ export function attachTimelineViewport(
   };
   // Run before frame listeners resize rows, so an accordion cannot drag the reader to the end.
   view.addEventListener("message", handleFrameResize, true);
+  scrollNode.addEventListener("load", handleFrameActivation, true);
+  scrollNode.addEventListener("pointerover", handleFrameActivation, true);
+  scrollNode.addEventListener("focus", handleFrameActivation, true);
   scrollNode.addEventListener("scroll", handleScroll, { passive: true });
   scrollNode.addEventListener("wheel", handleWheel, { passive: true });
   scrollNode.addEventListener("touchmove", handleTouchMove, { passive: true });
@@ -243,6 +267,9 @@ export function attachTimelineViewport(
       view.removeEventListener("message", handleFrameResize, true);
       listeners.clear();
       followReleasedListeners.clear();
+      scrollNode.removeEventListener("load", handleFrameActivation, true);
+      scrollNode.removeEventListener("pointerover", handleFrameActivation, true);
+      scrollNode.removeEventListener("focus", handleFrameActivation, true);
       scrollNode.removeEventListener("scroll", handleScroll);
       scrollNode.removeEventListener("wheel", handleWheel);
       scrollNode.removeEventListener("touchmove", handleTouchMove);

@@ -4,7 +4,7 @@ import type {
   DesktopUpdateActionResult,
   DesktopUpdateState,
 } from "@t3tools/contracts";
-import { PASS_TOKEN_GITHUB_REPOSITORY } from "@t3tools/contracts";
+import { PASS_TOKEN_GITHUB_REPOSITORY } from "@t3tools/contracts/passTokenBrand";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { mSource, msg } from "gt-react";
 

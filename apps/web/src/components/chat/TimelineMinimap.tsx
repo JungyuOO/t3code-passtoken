@@ -85,6 +85,7 @@ export function TimelineMinimap({
   gutter,
   items,
   stripMap,
+  onStripLayoutChange,
   onWheel,
   onSelect,
 }: {
@@ -92,6 +93,7 @@ export function TimelineMinimap({
   ref: Ref<{ setCurrentIndex(index: number | null): void; setAtEnd(atEnd: boolean): void }>;
   items: ReadonlyArray<TimelineMinimapItem>;
   stripMap: Map<string, HTMLSpanElement>;
+  onStripLayoutChange?: () => void;
   onWheel: (event: WheelEvent) => void;
   onSelect: (item: TimelineMinimapItem) => void;
 }) {
@@ -321,10 +323,12 @@ export function TimelineMinimap({
                   ref={(node) => {
                     if (!node) return;
                     for (const item of markItems) stripMap.set(item.id, node);
+                    if (index === 0) onStripLayoutChange?.();
                     return () => {
                       for (const item of markItems) {
                         if (stripMap.get(item.id) === node) stripMap.delete(item.id);
                       }
+                      if (index === 0) onStripLayoutChange?.();
                     };
                   }}
                   style={

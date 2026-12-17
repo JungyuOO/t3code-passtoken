@@ -104,7 +104,7 @@ import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
   resolveTimelineIsAtEnd,
   resolveTimelineMinimapCurrentIndex,
-  isTimelineMinimapTurnVisible,
+  resolveTimelineMinimapVisibleTurnRange,
   resolveTimelineMinimapVisibleRange,
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
@@ -1015,6 +1015,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         };
   const [minimapGutter, setMinimapGutter] = useState(0);
   const minimapRef = useRef<ComponentRef<typeof TimelineMinimap>>(null);
+  const litMinimapStripsRef = useRef<Set<HTMLSpanElement> | null>(null);
   const handleAnchorReady = (info: { anchorIndex: number | undefined }) => {
     if (anchorMessageId !== null && info.anchorIndex !== undefined) {
       onAnchorReady(anchorMessageId, info.anchorIndex);
@@ -1044,70 +1045,82 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   const refreshMinimap = useStableCallback(() => {
-    const state = listRef.current?.getState?.();
-    if (restoringThreadPosition || state?.data !== rows) return;
-    if (!state || minimapItems.length === 0) {
-      return;
+    let litStrips: Set<HTMLSpanElement> | null = null;
+    let currentIndex: number | null = null;
+    let atEnd = false;
+    const list = listRef.current;
+    const state =
+      restoringThreadPosition || minimapItems.length === 0 ? undefined : list?.getState?.();
+    if (state && state.data !== rows) return;
+    if (state) {
+      const { startBuffered, endBuffered, positionAtIndex, sizeAtIndex, scrollLength } = state;
+      const firstBufferedRow: HTMLElement | undefined =
+        startBuffered == null ? undefined : state.elementAtIndex(startBuffered);
+      const firstBufferedTop = startBuffered == null ? undefined : positionAtIndex(startBuffered);
+      const viewport = list?.getScrollableNode();
+      // Cached row positions exclude the header and pending scroll adjustments.
+      const scroll =
+        firstBufferedRow && viewport && firstBufferedTop !== undefined
+          ? firstBufferedTop +
+            viewport.getBoundingClientRect().top -
+            firstBufferedRow.getBoundingClientRect().top
+          : state.scroll;
+      const buffer = { startBuffered, endBuffered, positionAtIndex, sizeAtIndex };
+      const visibleRows = resolveTimelineMinimapVisibleRange({ ...buffer, scroll, scrollLength });
+      const visibleTurns = resolveTimelineMinimapVisibleTurnRange({
+        visibleStart: visibleRows.start,
+        visibleEnd: visibleRows.end,
+        rowIndices: minimapRowIndices,
+      });
+      if (visibleTurns !== null) {
+        litStrips = new Set();
+        // Grouped turns share a strip. A visible turn keeps its entire strip lit.
+        for (let index = visibleTurns.first; index <= visibleTurns.last; index += 1) {
+          const item = minimapItems[index];
+          const strip = item && minimapStripMap.get(item.id);
+          if (strip?.isConnected) litStrips.add(strip);
+        }
+      }
+
+      // Ignore rows ending within the offset minimap navigation leaves above its target, or
+      // Next turn keeps retargeting the same row. 1px absorbs device-pixel scroll rounding.
+      const currentInset = TIMELINE_MINIMAP_TARGET_OFFSET + 1;
+      const currentRange = resolveTimelineMinimapVisibleRange({
+        ...buffer,
+        scroll: scroll + currentInset,
+        scrollLength: scrollLength - currentInset,
+      });
+      currentIndex = resolveTimelineMinimapCurrentIndex({
+        visibleStart: currentRange.start,
+        visibleEnd: currentRange.end,
+        rowIndices: minimapRowIndices,
+      });
+      // The exact bottom, not the follow re-arm zone: Next can still scroll inside that zone.
+      atEnd =
+        viewport != null && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1;
     }
 
-    const firstBufferedIndex = state.startBuffered;
-    const firstBufferedRow: HTMLElement | undefined =
-      firstBufferedIndex == null ? undefined : state.elementAtIndex(firstBufferedIndex);
-    const firstBufferedTop =
-      firstBufferedIndex == null ? undefined : state.positionAtIndex(firstBufferedIndex);
-    const viewport = listRef.current?.getScrollableNode() ?? undefined;
-    // Cached row positions exclude the header and pending scroll adjustments.
-    const scroll =
-      firstBufferedRow && viewport && firstBufferedTop !== undefined
-        ? firstBufferedTop +
-          viewport.getBoundingClientRect().top -
-          firstBufferedRow.getBoundingClientRect().top
-        : state.scroll;
-    const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll });
-    // Long threads share a strip between items; it is in view if any of them is.
-    const stripsInView = new Map<HTMLSpanElement, boolean>();
-    for (const [index, item] of minimapItems.entries()) {
-      const strip = minimapStripMap.get(item.id);
-      if (!strip) continue;
-      const inView = isTimelineMinimapTurnVisible(
-        item.rowIndex,
-        minimapItems[index + 1]?.rowIndex,
-        visibleRange.start,
-        visibleRange.end,
-      );
-      stripsInView.set(strip, inView || stripsInView.get(strip) === true);
-    }
-    for (const [strip, inView] of stripsInView) {
-      const next = inView ? "true" : "false";
-      // Avoid dirtying style state on every scroll tick for unchanged strips.
-      if (strip.dataset.inView !== next) {
-        strip.dataset.inView = next;
+    const previouslyLit = litMinimapStripsRef.current;
+    if (previouslyLit !== null) {
+      for (const strip of previouslyLit) {
+        if (strip.isConnected && !litStrips?.has(strip) && strip.dataset.inView === "true") {
+          strip.dataset.inView = "false";
+        }
       }
     }
-    // Ignore rows ending within the offset minimap navigation leaves above its target, or
-    // Next turn keeps retargeting the same row. 1px absorbs device-pixel scroll rounding.
-    const currentInset = TIMELINE_MINIMAP_TARGET_OFFSET + 1;
-    const currentRange = resolveTimelineMinimapVisibleRange({
-      ...state,
-      scroll: scroll + currentInset,
-      scrollLength: state.scrollLength - currentInset,
-    });
-    const nextCurrentIndex = resolveTimelineMinimapCurrentIndex({
-      visibleStart: currentRange.start,
-      visibleEnd: currentRange.end,
-      rowIndices: minimapRowIndices,
-    });
-    minimapRef.current?.setCurrentIndex(nextCurrentIndex);
-    // The exact bottom, not the follow re-arm zone: Next can still scroll inside that zone.
-    minimapRef.current?.setAtEnd(
-      viewport !== undefined &&
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1,
-    );
+    if (litStrips !== null) {
+      for (const strip of litStrips) {
+        if (strip.dataset.inView !== "true") strip.dataset.inView = "true";
+      }
+    }
+    litMinimapStripsRef.current = litStrips;
+    minimapRef.current?.setCurrentIndex(currentIndex);
+    minimapRef.current?.setAtEnd(atEnd);
   });
 
   const minimapRefreshFrameRef = useRef<number | null>(null);
   const scheduleMinimapRefresh = useStableCallback(() => {
-    if (minimapRefreshFrameRef.current !== null) return;
+    if (!listRef.current || minimapRefreshFrameRef.current !== null) return;
     // LegendList recycles row containers before React commits their positions.
     minimapRefreshFrameRef.current = requestAnimationFrame(() => {
       minimapRefreshFrameRef.current = null;
@@ -1127,15 +1140,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
     readonly threadKey: string;
     readonly position: Parameters<typeof rememberTimelinePosition>[1];
   } | null>(null);
-  const rememberPosition = (followingEnd: boolean) => {
-    const state = listRef.current?.getState?.();
-    if (restoringThreadPosition || state?.data !== rows) return;
+  const rememberPosition = (
+    followingEnd: boolean,
+    state: ReturnType<LegendListRef["getState"]>,
+    element: HTMLElement | null,
+  ) => {
     const isAtEnd = resolveTimelineIsAtEnd(state);
     const position = state.data.length ? resolveWorkGroupScrollAnchor(state) : undefined;
     if (position && isAtEnd !== undefined) {
       const index = state.indexByKey(position.rowId);
       const row = index === undefined ? undefined : state.elementAtIndex(index);
-      const element = listRef.current?.getScrollableNode();
       if (row && element) {
         const measured = {
           ...position,
@@ -1192,10 +1206,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
       autoLoadSettleFrameRef.current = null;
     }
   };
-  const dispatchHistoryAutoLoad = (type: "scroll" | "intent-up" | "sync" | "layout-settled") => {
+  const dispatchHistoryAutoLoad = (
+    type: "scroll" | "intent-up" | "sync" | "layout-settled",
+    snapshot?: {
+      readonly state: ReturnType<LegendListRef["getState"]>;
+      readonly scrollNode: HTMLElement | null;
+    },
+  ) => {
     if (historyControls === undefined && historyAutoLoadRef.current.phase === "idle") return;
-    const listState = listRef.current?.getState?.();
-    const scrollNode = listRef.current?.getScrollableNode();
+    const listState = snapshot?.state ?? listRef.current?.getState?.();
+    const scrollNode = snapshot ? snapshot.scrollNode : listRef.current?.getScrollableNode();
     if (!listState || !scrollNode || listState.data !== rows) return;
     const viewport: ThreadHistoryAutoLoadViewport = {
       scrollOffset: scrollNode.scrollTop,
@@ -1251,14 +1271,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const dispatchHistoryAutoLoadStable = useStableCallback(dispatchHistoryAutoLoad);
 
   const handleScroll = () => {
-    if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
-    const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
+    if (restoringThreadPosition) return;
+    const list = listRef.current;
+    const state = list?.getState?.();
+    if (state?.data !== rows) return;
+    const scrollNode = list?.getScrollableNode() ?? null;
+    const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace, state, scrollNode);
     if (isAtEnd !== undefined && !citationPositioning) {
       onIsAtEndChange(isAtEnd);
     }
     scheduleMinimapRefresh();
     if (historyControls !== undefined || historyAutoLoadRef.current.phase !== "idle") {
-      dispatchHistoryAutoLoad("scroll");
+      dispatchHistoryAutoLoad("scroll", { state, scrollNode });
     }
   };
   const handleScrollStable = useStableCallback(handleScroll);
@@ -1689,6 +1713,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         cancelAnimationFrame(minimapRefreshFrameRef.current);
         minimapRefreshFrameRef.current = null;
       }
+      litMinimapStripsRef.current = null;
       if (layoutResizeResetFrameRef.current !== null) {
         cancelAnimationFrame(layoutResizeResetFrameRef.current);
         layoutResizeResetFrameRef.current = null;
@@ -1953,6 +1978,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               items={minimapItems}
               gutter={minimapGutter}
               stripMap={minimapStripMap}
+              onStripLayoutChange={scheduleMinimapRefresh}
               onWheel={forwardMinimapWheel}
               onSelect={(item) => {
                 navigateTimeline();

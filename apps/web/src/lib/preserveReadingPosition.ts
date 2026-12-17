@@ -40,9 +40,9 @@ export function preserveReadingPosition(
   let anchor: { range: Range; top: number; container: Node } | null = null;
   let frame: number | null = null;
 
-  const capture = () => {
-    width ??= scroller.clientWidth;
-    if (frame !== null || scroller.clientWidth !== width) return;
+  const captureAtWidth = (currentWidth: number) => {
+    width ??= currentWidth;
+    if (currentWidth !== width) return;
     anchor = null;
     if (!enabled() || scroller.scrollTop === 0) return;
     const box = scroller.getBoundingClientRect();
@@ -83,6 +83,9 @@ export function preserveReadingPosition(
       }
     }
   };
+  const capture = () => {
+    if (frame === null) captureAtWidth(scroller.clientWidth);
+  };
   const restore = () => {
     // Replacing an anchored node relocates a live Range onto its parent element.
     if (
@@ -101,7 +104,7 @@ export function preserveReadingPosition(
     const nextWidth = scroller.clientWidth;
     if (width === null) width = nextWidth;
     if (nextWidth === width) {
-      capture();
+      if (frame === null) captureAtWidth(nextWidth);
       return;
     }
     width = nextWidth;
@@ -126,8 +129,9 @@ export function preserveReadingPosition(
     // Scrolling wins over a pending resize correction; the next frame captures the reader's new place.
     frame = requestAnimationFrame(() => {
       frame = null;
-      width = scroller.clientWidth;
-      capture();
+      const currentWidth = scroller.clientWidth;
+      width = currentWidth;
+      captureAtWidth(currentWidth);
     });
   };
   scroller.addEventListener("wheel", interrupt, { passive: true });

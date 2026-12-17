@@ -1,6 +1,7 @@
 import {
   type EnvironmentId,
   type ModelSelection,
+  type PassTokenSettings,
   type ServerSettings,
   type ProjectId,
   resolveProjectProviderInstanceEnabled,
@@ -160,6 +161,30 @@ export function passTokenModelQuota(
     : null;
 }
 
+export function passTokenSourceIndex(input: {
+  readonly settings: PassTokenSettings;
+  readonly current: ModelSelection;
+  readonly source: ServerProvider | undefined;
+  readonly now: number;
+  readonly force?: boolean | undefined;
+}): number {
+  const { settings, current, source, now, force } = input;
+  if (!settings.enabled || settings.models.length < 2) return -1;
+  const sourceSlug = source
+    ? (resolveSelectableModel(source.driver, current.model, source.models) ?? current.model)
+    : current.model;
+  const index = settings.models.findIndex(
+    (selection) =>
+      selection.instanceId === current.instanceId &&
+      (selection.model === current.model ||
+        (source !== undefined &&
+          resolveSelectableModel(source.driver, selection.model, source.models) === sourceSlug)),
+  );
+  if (index === -1 || force) return index;
+  const quota = passTokenModelQuota(source, current.model, now);
+  return quota !== null && quota.remainingPercent <= settings.thresholdPercent ? index : -1;
+}
+
 export function choosePassTokenModel(input: {
   readonly settings: Pick<
     ServerSettings,
@@ -177,21 +202,14 @@ export function choosePassTokenModel(input: {
   if (!enabled || models.length < 2) return null;
 
   const byInstance = new Map(providers.map((provider) => [provider.instanceId, provider]));
-  const source = byInstance.get(current.instanceId);
-  const sourceSlug = source
-    ? (resolveSelectableModel(source.driver, current.model, source.models) ?? current.model)
-    : current.model;
-  const currentIndex = models.findIndex(
-    (selection) =>
-      selection.instanceId === current.instanceId &&
-      (selection.model === current.model ||
-        (source !== undefined &&
-          resolveSelectableModel(source.driver, selection.model, source.models) === sourceSlug)),
-  );
+  const currentIndex = passTokenSourceIndex({
+    settings: settings.passToken,
+    current,
+    source: byInstance.get(current.instanceId),
+    now,
+    force,
+  });
   if (currentIndex === -1) return null;
-  const sourceQuota = passTokenModelQuota(source, current.model, now);
-  if (!force && (sourceQuota === null || sourceQuota.remainingPercent > thresholdPercent))
-    return null;
 
   const resolveAccountKey = accountKeyResolver(providers.map(nativeReport));
   const attemptedAccounts = new Set<string>();

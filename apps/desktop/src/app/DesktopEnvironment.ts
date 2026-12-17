@@ -1,4 +1,4 @@
-import { PASS_TOKEN_APP_ID, PASS_TOKEN_APP_NAME } from "@t3tools/contracts";
+import { PASS_TOKEN_APP_ID, PASS_TOKEN_APP_NAME } from "@t3tools/contracts/passTokenBrand";
 import type {
   DesktopAppBranding,
   DesktopAppStageLabel,

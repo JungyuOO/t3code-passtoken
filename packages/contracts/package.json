@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/contracts",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
   "files": [
     "dist"
@@ -14,6 +14,10 @@
     "./settings": {
       "types": "./src/settings.ts",
       "import": "./src/settings.ts"
+    },
+    "./passTokenBrand": {
+      "types": "./src/passTokenBrand.ts",
+      "import": "./src/passTokenBrand.ts"
     },
     "./relay": {
       "types": "./src/relay.ts",

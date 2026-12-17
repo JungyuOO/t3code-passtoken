@@ -362,8 +362,19 @@ function revealStyledText(tr: Transaction, type: MarkType, typed: boolean, takes
   return revealed.map(({ range, step }) => mapRange(tr.mapping.slice(step), range));
 }
 
+function isPlainParagraphDoc(doc: ProseMirrorNode): boolean {
+  const paragraph = doc.firstChild;
+  if (doc.childCount !== 1 || paragraph?.type.name !== "paragraph") return false;
+  const text = paragraph.firstChild;
+  return (
+    paragraph.childCount === 0 ||
+    (paragraph.childCount === 1 && text?.isText === true && text.marks.length === 0)
+  );
+}
+
 /** Shows styled text the selection touches as Markdown, and parses source it left. */
 function normalizeMarkdownSource(state: EditorState, typed: boolean): Transaction | null {
+  if (isPlainParagraphDoc(state.doc)) return null;
   const type = state.schema.marks[MARKDOWN_SOURCE_MARK];
   if (!type) return null;
   const tr = state.tr;
@@ -441,6 +452,7 @@ function previewDecorations(
   type: MarkType,
   hidden: Selection | null,
 ): DecorationSet {
+  if (isPlainParagraphDoc(doc)) return DecorationSet.empty;
   const decorations: Decoration[] = [];
   for (const region of sourceRegions(doc, type)) {
     const hide = hidden !== null && !touches(hidden, region);

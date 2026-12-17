@@ -31,10 +31,34 @@ import {
   deriveMessagesTimelineRows,
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
+  resolveTimelineMinimapCurrentIndex,
+  resolveTimelineMinimapVisibleTurnRange,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
+
+describe("timeline minimap navigation", () => {
+  const rows = [4, 10, 18];
+  it.each([
+    ["no turns", [], 4, 18, null, null],
+    ["before the first turn", rows, 0, 3, null, null],
+    ["the first turn at the viewport end", rows, 0, 4, { first: 0, last: 0 }, 0],
+    ["exact turn boundaries", rows, 10, 18, { first: 1, last: 2 }, 1],
+    ["the middle of a turn", rows, 8, 9, { first: 0, last: 0 }, 0],
+    ["a preceding turn and the next user message", rows, 8, 10, { first: 0, last: 1 }, 1],
+    ["the end of the last turn", rows, 19, 24, { first: 2, last: 2 }, 2],
+    ["no measured start", rows, null, 10, null, null],
+    ["no measured end", rows, 8, null, null, null],
+  ] as const)(
+    "finds the highlighted turns and current turn for %s",
+    (_name, rowIndices, visibleStart, visibleEnd, range, current) => {
+      const input = { rowIndices, visibleStart, visibleEnd };
+      expect(resolveTimelineMinimapVisibleTurnRange(input)).toEqual(range);
+      expect(resolveTimelineMinimapCurrentIndex(input)).toBe(current);
+    },
+  );
+});
 
 describe("deriveMessagesTimelineRows", () => {
   it.each(["waiting"] as const)(

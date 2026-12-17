@@ -457,38 +457,54 @@ export function resolveTimelineMinimapVisibleRange(state: {
   return { start, end };
 }
 
-/** A turn spans its user message up to the next one, so a long reply keeps its strip lit. */
-export function isTimelineMinimapTurnVisible(
-  turnStartRowIndex: number,
-  nextTurnStartRowIndex: number | undefined,
-  visibleStart: number | null | undefined,
-  visibleEnd: number | null | undefined,
-): boolean {
-  return (
-    visibleStart != null &&
-    visibleEnd != null &&
-    turnStartRowIndex <= visibleEnd &&
-    (nextTurnStartRowIndex === undefined || nextTurnStartRowIndex > visibleStart)
-  );
+function timelineMinimapRowBound(
+  rowIndices: readonly number[],
+  row: number,
+  after: boolean,
+): number {
+  let first = 0;
+  let end = rowIndices.length;
+  while (first < end) {
+    const middle = first + Math.floor((end - first) / 2);
+    const index = rowIndices[middle]!;
+    if (index < row || (after && index === row)) {
+      first = middle + 1;
+    } else {
+      end = middle;
+    }
+  }
+  return first;
 }
 
-export function resolveTimelineMinimapCurrentIndex(input: {
+interface TimelineMinimapRangeInput {
   readonly visibleStart: number | null | undefined;
   readonly visibleEnd: number | null | undefined;
-  readonly rowIndices: ReadonlyArray<number>;
-}): number | null {
-  if (input.visibleStart == null || input.visibleEnd == null) {
-    return null;
-  }
-  let precedingIndex: number | null = null;
-  for (const [index, rowIndex] of input.rowIndices.entries()) {
-    if (rowIndex >= input.visibleStart) {
-      // Prefer the first visible user message, otherwise the turn being read.
-      return rowIndex <= input.visibleEnd ? index : precedingIndex;
-    }
-    precedingIndex = index;
-  }
-  return precedingIndex;
+  readonly rowIndices: readonly number[];
+}
+
+/** Turn starts are sorted by row. The preceding turn can still span the first visible row. */
+export function resolveTimelineMinimapVisibleTurnRange({
+  visibleStart,
+  visibleEnd,
+  rowIndices,
+}: TimelineMinimapRangeInput): { first: number; last: number } | null {
+  if (visibleStart == null || visibleEnd == null || visibleStart > visibleEnd) return null;
+  const last = timelineMinimapRowBound(rowIndices, visibleEnd, true) - 1;
+  if (last < 0) return null;
+  const first = Math.max(0, timelineMinimapRowBound(rowIndices, visibleStart, true) - 1);
+  return { first, last };
+}
+
+export function resolveTimelineMinimapCurrentIndex({
+  visibleStart,
+  visibleEnd,
+  rowIndices,
+}: TimelineMinimapRangeInput): number | null {
+  if (visibleStart == null || visibleEnd == null) return null;
+  const index = timelineMinimapRowBound(rowIndices, visibleStart, false);
+  const row = rowIndices[index];
+  // Prefer the first visible user message, otherwise the turn being read.
+  return row !== undefined && row <= visibleEnd ? index : index > 0 ? index - 1 : null;
 }
 
 export function resolveTimelineMinimapHasPersistentGutter(sideGutter: number): boolean {

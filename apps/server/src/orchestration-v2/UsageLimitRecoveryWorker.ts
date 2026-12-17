@@ -29,22 +29,21 @@ const makeSweep = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const due = DueHint.make();
   yield* forkParked(
-    Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-      Effect.gen(function* () {
-        if (event.type === "run.updated" && event.payload.status === "failed") {
-          yield* orchestrator.recoverPassTokenRun(event.threadId, event.payload.id).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("orchestration-v2.pass-token.recovery-failed", {
-                threadId: event.threadId,
-                runId: event.payload.id,
-                cause,
-              }),
-            ),
-          );
-        }
-        if (affectsLimitRecovery(event)) yield* due.invalidate;
-      }),
-    ),
+    Stream.runForEach(orchestrator.streamDomainEvents, (event) => {
+      if (event.type === "run.updated" && event.payload.status === "failed") {
+        return orchestrator.recoverPassTokenRun(event.threadId, event.payload.id).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.pass-token.recovery-failed", {
+              threadId: event.threadId,
+              runId: event.payload.id,
+              cause,
+            }),
+          ),
+          Effect.andThen(due.invalidate),
+        );
+      }
+      return affectsLimitRecovery(event) ? due.invalidate : Effect.void;
+    }),
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
   return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {

@@ -446,6 +446,7 @@ describe("PassToken routing through provider turns", () => {
         const [primary, alternate, backup] = sources;
         let firstUsedPercent = 45;
         const summaryRequests: ProviderInstanceId[] = [];
+        const snapshotRequests: ProviderInstanceId[][] = [];
         let sweep: Effect.Effect<void> = Effect.void;
         const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
         const adapters = sources.map((provider) =>
@@ -469,8 +470,9 @@ describe("PassToken routing through provider turns", () => {
                   return summaryReply ?? null;
                 }),
               getSnapshots: (ids) =>
-                Effect.sync(() =>
-                  sources
+                Effect.sync(() => {
+                  snapshotRequests.push([...ids]);
+                  return sources
                     .filter((entry) => ids.has(entry.instanceId))
                     .map((source): ServerProvider => ({
                       instanceId: source.instanceId,
@@ -502,8 +504,8 @@ describe("PassToken routing through provider turns", () => {
                           },
                         ],
                       },
-                    })),
-                ),
+                    }));
+                }),
             };
           }),
         ).pipe(Layer.provide(ProviderAdapterRegistry.layerFromAdapters(adapters)));
@@ -620,6 +622,7 @@ describe("PassToken routing through provider turns", () => {
           yield* send("pass-token:one", "Initial user target. " + "x".repeat(11_000));
           yield* worker.drain();
           yield* start(primary.instanceId);
+          assert.deepEqual(snapshotRequests, [[primary.instanceId]]);
           yield* terminal(turns[0]!, "completed");
           yield* worker.drain();
 
@@ -627,6 +630,11 @@ describe("PassToken routing through provider turns", () => {
           yield* send("pass-token:two", "Continue the change");
           yield* worker.drain();
           yield* start(alternate.instanceId);
+          assert.deepEqual(snapshotRequests, [
+            [primary.instanceId],
+            [primary.instanceId],
+            [alternate.instanceId, backup.instanceId],
+          ]);
           const switched = turns[1]!;
           assert.equal(switched.turn.modelSelection.instanceId, alternate.instanceId);
           assert.include(switched.turn.message.text, "t3_thread_read");
